@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 HOST = "127.0.0.1"
 PORTA = 8765
 ROTA = "/eprocV2_prod_1grau/controlador.php"
+TITULO_DECISAO_PDF = "Evento 10 - DECDESPA1"
 PAGINAS = Path(__file__).resolve().parents[1] / "simulador"
 
 
@@ -30,6 +31,9 @@ class PaginaSimulada(BaseHTTPRequestHandler):
         if numero not in PROCESSOS:
             self.send_error(404)
             return
+        if url.path == ROTA and acao == ["acessar_pdf"] and evento == ["10"]:
+            self.enviar((PAGINAS / f"decisao-10-{numero}.pdf").read_bytes(), "application/pdf")
+            return
         if url.path == ROTA and acao == ["processo_selecionar"]:
             pagina = "processo.html"
         elif url.path == ROTA and acao == ["acessar_documento"] and evento in (["4"], ["10"]):
@@ -44,8 +48,11 @@ class PaginaSimulada(BaseHTTPRequestHandler):
             html.replace("{{autos}}", autos).replace("{{autor}}", autor)
             .replace("{{uc}}", uc).replace("{{num_processo}}", numero).encode("utf-8")
         )
+        self.enviar(conteudo, "text/html; charset=utf-8")
+
+    def enviar(self, conteudo, tipo):
         self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", tipo)
         self.send_header("Content-Length", str(len(conteudo)))
         self.end_headers()
         self.wfile.write(conteudo)

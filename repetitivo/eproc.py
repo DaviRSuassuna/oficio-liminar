@@ -1,15 +1,19 @@
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
+from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import Error, sync_playwright
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
-from .extracao import identificar_autos
+from .extracao import classificar_texto_pdf, identificar_autos
 
 
 CDP_URL = "http://127.0.0.1:9222"
 E_PROC_HOST = "eproc1.tjto.jus.br"
+VISUALIZADOR_PDF = "mhjfbmdgcfjbbpaeojofohoefgiehjai"
 SELETORES_CHAVE = (
     "a[title*='chave' i], button[title*='chave' i], img[title*='chave' i], "
     "img[alt*='chave' i], img[src*='chave' i], a[onclick*='chave' i], "
@@ -28,9 +32,12 @@ class AbaProcesso:
     titulo: str
     dominio: str
     eh_processo: bool
+    eh_pdf: bool = False
 
     @property
     def rotulo(self):
+        if self.eh_pdf:
+            return f"[PDF] {self.titulo} ({self.dominio})"
         if self.eh_processo:
             return f"{self.numero or 'Número indisponível'} - {self.titulo}"
         return f"{self.titulo} ({self.dominio})"
@@ -77,11 +84,60 @@ def numero_da_aba(pagina):
     )
 
 
+def url_do_pdf(pagina):
+    url = urlsplit(pagina.url)
+    if url.hostname == VISUALIZADOR_PDF:
+        origem = parse_qs(url.query).get("src", [""])[0]
+        return origem if urlsplit(origem).scheme in ("http", "https") else None
+    if url.scheme not in ("http", "https"):
+        return None
+    if url.path.lower().endswith(".pdf"):
+        return pagina.url
+    try:
+        eh_pdf = pagina.evaluate("""() =>
+            document.contentType === 'application/pdf' ||
+            (document.body?.children.length === 1 &&
+             document.body.firstElementChild.matches('embed[type="application/pdf"]'))
+        """)
+    except Error:
+        return None
+    return pagina.url if eh_pdf else None
+
+
+def extrair_texto_pdf(conteudo):
+    try:
+        pdf = PdfReader(BytesIO(conteudo))
+        texto = "\n\n".join(pagina.extract_text().strip() for pagina in pdf.pages)
+        titulo = pdf.metadata.title if pdf.metadata else ""
+    except (PyPdfError, ValueError, OSError) as erro:
+        raise RuntimeError("Não foi possível extrair o texto do PDF.") from erro
+    if not texto.strip():
+        raise RuntimeError("O PDF não contém texto selecionável.")
+    return texto, titulo or ""
+
+
+def ler_pdf(pagina, url):
+    resposta = pagina.context.request.get(url, timeout=12000)
+    try:
+        if not resposta.ok:
+            raise RuntimeError(f"Não foi possível baixar o PDF (HTTP {resposta.status}).")
+        texto, titulo_pdf = extrair_texto_pdf(resposta.body())
+    finally:
+        resposta.dispose()
+    titulo_aba = pagina.title().strip()
+    if re.match(r"(?i)^Evento\s+\d+\s*[-–—]", titulo_aba):
+        titulo_pdf = titulo_aba
+    return classificar_texto_pdf(texto, titulo_pdf)
+
+
 def listar_abas(host=E_PROC_HOST):
     with conectar_chrome() as navegador:
         paginas = [pagina for contexto in navegador.contexts for pagina in contexto.pages]
         try:
-            processos = list(paginas_de_processo(paginas, host))
+            pdfs = {pagina for pagina in paginas if url_do_pdf(pagina)}
+            processos = list(paginas_de_processo(
+                [pagina for pagina in paginas if pagina not in pdfs], host
+            ))
             abas = []
             for pagina in processos + [p for p in paginas if p not in processos]:
                 eh_processo = pagina in processos
@@ -92,6 +148,7 @@ def listar_abas(host=E_PROC_HOST):
                     pagina.title() or "Sem título",
                     url.hostname or url.scheme or "sem domínio",
                     eh_processo,
+                    pagina in pdfs,
                 ))
             return abas
         except Error:
@@ -140,8 +197,8 @@ def conectar_chrome():
     with sync_playwright() as playwright:
         try:
             navegador = playwright.chromium.connect_over_cdp(CDP_URL, timeout=5000)
-        except Error:
-            raise RuntimeError("Abra o Chrome pelo atalho Chrome eproc") from None
+        except Error as erro:
+            raise RuntimeError("Abra o Chrome pelo atalho Chrome eproc") from erro
 
         yield navegador
 
@@ -160,6 +217,9 @@ def ler_processo(host=E_PROC_HOST, aba=None):
                 )
                 if pagina is None:
                     raise RuntimeError("A aba selecionada foi fechada. Atualize as abas.")
+                url_pdf = url_do_pdf(pagina)
+                if url_pdf:
+                    return ler_pdf(pagina, url_pdf)
                 if next(paginas_de_processo([pagina], host), None) is None:
                     raise RuntimeError(ABA_SEM_PROCESSO)
             revelar_chave(pagina)

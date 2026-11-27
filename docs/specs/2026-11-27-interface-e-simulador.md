@@ -78,3 +78,15 @@ Estrutura do modelo real (parágrafos e trechos):
 | E8 | Nome do arquivo: campo editável, preenchido após a leitura com "Oficio - <autos>" (sem extensão; o programa põe .docx e remove caracteres inválidos do Windows) |
 | E9 | Pasta de saída: some da tela. Ao clicar "Gerar ofício", se não houver pasta salva, abre o seletor de pasta; a escolha fica salva no config. A barra inferior mostra "Salvando em: <pasta>" com um link/botão "Alterar". Se o arquivo existir, pergunta se sobrescreve |
 | E10 | Testes: E2, E3, E4 com o modelo criado no teste (imitando a estrutura de trechos acima) e com `dados-reais/` quando existir (pula se não) |
+
+## Parte F: ícone, leitura de PDF, ajustes (Davi, 27/11)
+| # | Requisito |
+|---|---|
+| F1 | Ícone genérico do programa (documento com uma seta/raio, cores sóbrias) gerado por código Python só com biblioteca padrão ou já instalada, salvo em `repetitivo/recursos/icone.ico` (16, 32, 48, 256 px) e `icone.png`. Usado como ícone da janela (`iconbitmap`/`iconphoto`) |
+| F2 | Menu Ferramentas ganha "Criar atalho do programa": atalho na Área de Trabalho "Ofício Liminar" que roda o app com o Python do .venv (pythonw, sem console) e usa o ícone. Mesmo mecanismo de `atalho.py` |
+| F3 | Leitura de PDF: se a aba escolhida for PDF (URL termina em .pdf, ou Content-Type application/pdf, ou visualizador de PDF do Chrome), baixar os bytes com `pagina.context.request.get(url)` (usa a sessão/cookies do Chrome) e extrair texto com `pypdf` (nova dependência, fixar em requirements.txt). A lista de abas mostra PDFs com "[PDF]" e eles contam como lidos (não são "não processo") |
+| F4 | Classificação do texto: com "DISPOSITIVO" ou "DESPACHO/DECISÃO" é decisão (preenche dispositivo, UC, e autos/autor/juízo do cabeçalho se vazios; evento vem do título "Evento N - ..." se houver); senão é página do processo (campos do processo). Ao ler, só preenche campos vazios ou "PREENCHER"; não apaga o que já está preenchido. Status diz quais campos vieram |
+| F5 | O rótulo de ajuda da aba selecionada (ex.: "Aba selecionada é uma página de detalhes do processo") fica embaixo da lista de abas, não acima |
+| F6 | Nº do ofício e final do SGD: config guarda o último usado ao gerar; ao abrir/limpar, sugere último+1 (mantendo zeros à esquerda). Data: hoje. Editáveis |
+| F7 | Simulador: rota que serve a decisão 10 como PDF (gerada uma vez pelo teste ou no início com Chrome headless `page.pdf`, ou PDF estático gerado por script e versionado com dados inventados). Teste E2E lendo a aba PDF |
+| F8 | Testes para F4, F6 e extração de PDF |

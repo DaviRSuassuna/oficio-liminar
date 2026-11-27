@@ -92,11 +92,34 @@ def identificar_uc(texto):
     return ", ".join(dict.fromkeys(numeros)) or None
 
 
+def classificar_texto_pdf(texto, titulo):
+    evento = re.search(r"(?i)^Evento\s+(\d+)\s*[-–—]", titulo.strip())
+    numero_evento = evento[1] if evento else None
+    if not re.search(r"(?i)\bDISPOSITIVO\b|DESPACHO\s*/\s*DECISÃO", texto):
+        return texto, {}, "", numero_evento
+
+    cabecalho = re.split(
+        r"(?im)^[ \t]*(?:DESPACHO\s*/\s*DECISÃO|I\s*[-–—]\s*RELATÓRIO|"
+        r"(?:III\s*[-–—]\s*)?DISPOSITIVO)\b", texto, maxsplit=1,
+    )[0]
+    autor = re.search(r"(?im)^[ \t]*AUTOR(?:A)?[ \t]*:[ \t]*([^\n]+)", cabecalho)
+    orgao = re.search(
+        r"(?im)^[ \t]*((?:Ju[ií]zo\b|(?:\d+ª?\s+)?Vara\b)[^\n]*)", cabecalho
+    )
+    juizo = orgao[1].strip() if orgao else None
+    if juizo and not re.match(r"(?i)Ju[ií]zo\b", juizo):
+        juizo = f"Juízo da {juizo}"
+    dados = {"autos": identificar_autos(cabecalho), "orgao": juizo}
+    if autor:
+        dados["autor"] = autor[1].strip()
+    return "", dados, texto, numero_evento
+
+
 def extrair_campos(texto_pagina, dados_dom, texto_decisao, evento):
     orgao = dados_dom.get("orgao")
     if not orgao:
         rotulo = re.search(
-            r"(?im)^[ \t]*Órgão Julgador[ \t]*:[ \t]*(?:[^\n]*\n[ \t\r\n]*)?"
+            r"(?im)^[ \t]*Órgão Julgador[ \t]*:?[ \t]*(?:[^\n]*\n[ \t\r\n]*)?"
             r"(Ju[ií]zo\b[^\n]*)",
             texto_pagina,
         )
@@ -109,7 +132,7 @@ def extrair_campos(texto_pagina, dados_dom, texto_decisao, evento):
         "comarca": comarca,
         "autos": identificar_autos(dados_dom.get("autos") or "") or identificar_autos(texto_pagina),
         "chave": identificar_chave(texto_pagina),
-        "autor": autor,
+        "autor": autor or dados_dom.get("autor"),
         "documento": documento,
         "dispositivo": identificar_dispositivo(texto_decisao),
         "evento": evento,

@@ -8,7 +8,7 @@ from urllib.request import urlopen
 import pytest
 from docx import Document
 
-from repetitivo.atalho import comando_atalho, localizar_chrome
+from repetitivo.atalho import comando_atalho, comando_atalho_programa, localizar_chrome
 from repetitivo import eproc
 from repetitivo.eproc import conectar_chrome, ler_processo, listar_abas
 from repetitivo.extracao import extrair_campos
@@ -68,6 +68,18 @@ def test_comando_atalho(tmp_path):
     assert f'--remote-debugging-port=9222 --user-data-dir="{perfil}"' in comando[-1]
 
 
+def test_comando_atalho_programa(tmp_path):
+    raiz = tmp_path / "Projeto do JP"
+    comando = comando_atalho_programa(raiz)
+    assert comando[0] == "powershell.exe"
+    script = comando[-1]
+    assert "Ofício Liminar.lnk" in script
+    assert f"$atalho.TargetPath = '{raiz / '.venv' / 'Scripts' / 'pythonw.exe'}'" in script
+    assert "$atalho.Arguments = '-m repetitivo.app'" in script
+    assert f"$atalho.WorkingDirectory = '{raiz}'" in script
+    assert f"$atalho.IconLocation = '{raiz / 'repetitivo' / 'recursos' / 'icone.ico'},0'" in script
+
+
 def test_simulador_gera_oficio(tmp_path, monkeypatch):
     chrome = localizar_chrome()
     if chrome is None:
@@ -100,6 +112,21 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
         assert segundo["autor"] == "CAIO EXEMPLO FICTÍCIO"
         assert segundo["uc"] == "000.000.020-00"
         assert segundo["evento"] == "10"
+
+        with conectar_chrome() as navegador:
+            contexto = navegador.contexts[0]
+            processo = next(pagina for pagina in contexto.pages if pagina.url == url)
+            with contexto.expect_page() as abertura:
+                processo.get_by_role("link", name="Decisão em PDF").click()
+            pdf = abertura.value
+            pdf.wait_for_load_state("domcontentloaded")
+        aba_pdf, = [aba for aba in listar_abas(HOST) if aba.eh_pdf]
+        assert aba_pdf.rotulo.startswith("[PDF] ")
+        campos_pdf = extrair_campos(*ler_processo(host=HOST, aba=aba_pdf.id))
+        for chave in ("autos", "autor", "juizo", "comarca", "uc", "evento"):
+            assert campos_pdf[chave] == campos[chave]
+        assert campos_pdf["dispositivo"].startswith("Ante o exposto")
+        assert campos_pdf["dispositivo"].endswith("Intimem-se. Cumpra-se.")
 
     assert campos["dispositivo"].startswith("Ante o exposto")
     assert campos["dispositivo"].endswith("Intimem-se. Cumpra-se.")
