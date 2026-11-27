@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+*.spec
+# Páginas, PDFs e saídas reais do eproc têm dados pessoais
+dados-reais/
+*.pdf
+*.mhtml
