@@ -1,11 +1,10 @@
 from pathlib import Path
-import re
 
 import pytest
 from docx import Document
 
 from repetitivo.extracao import extrair_campos, identificar_dispositivo, tipo_documento
-from repetitivo.oficio import CAMPOS, caminho_oficio, preencher
+from repetitivo.oficio import CAMPOS, caminho_nomeado, caminho_oficio, preencher, validar_data
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -66,12 +65,12 @@ def test_preencher_e_confirmar_sobrescrita(tmp_path):
     documento.save(modelo)
 
     campos = dict(zip(CAMPOS, ("a", "b", "0000001-00.2026.8.27.0001", "d", "e",
-                               "00.111.222/0000-00", "g\nh", "i", None)))
+                               "00.111.222/0000-00", "g.\nH", "i", None)))
     destino = caminho_oficio(tmp_path, campos["autos"])
     assert destino.name == "Oficio - 0000001-00.2026.8.27.0001.docx"
     preencher(modelo, campos, destino)
     assert texto_oficio(destino) == (
-        "a \nb \n0000001-00.2026.8.27.0001 \nd \ne \nCNPJ nº 00.111.222/0000-00 \ng\nh \ni \nPREENCHER "
+        "a \nb \n0000001-00.2026.8.27.0001 \nd \ne \nCNPJ nº 00.111.222/0000-00 \ng.\nH \ni \nPREENCHER "
     )
     saida = Document(destino)
     assert saida.sections[0].header.paragraphs[0].text == "Cabeçalho manual"
@@ -94,21 +93,106 @@ def test_modelo_invalido(tmp_path):
         preencher(modelo, {}, tmp_path / "oficio.docx")
 
 
-@pytest.mark.skipif(not REAIS.is_dir(), reason="Arquivos reais indisponíveis")
-def test_arquivos_reais():
-    from tempfile import TemporaryDirectory
+def test_cabecalho_dispositivo_e_pontuacao(tmp_path):
+    modelo = tmp_path / "modelo.docx"
+    documento = Document()
+    documento.add_paragraph("Texto introdutório")
+    for partes in (
+        ("OFÍCIO Nº ", "xx", "/", "202", "6", "-GAB/PGE "),
+        ("SGD Nº 202", "6", "/09069/", "xx", "\t"),
+        ("  Palmas, ", "", "10 de novembro de 2026", "."),
+    ):
+        paragrafo = documento.add_paragraph()
+        for indice, parte in enumerate(partes):
+            paragrafo.add_run(parte).bold = indice % 2 == 0
+    documento.paragraphs[-1].alignment = 2
 
-    pagina = ler(REAIS, "pagina-processo.txt")
-    decisao = ler(REAIS, "decisao-evento10.txt")
-    campos = extrair_campos(pagina, {}, decisao, None)
-    assert campos["dispositivo"] and campos["dispositivo"].startswith("Ante o exposto")
-    assert "Gurupi-TO, data certificada" not in campos["dispositivo"]
-    assert campos["dispositivo"].endswith("Intimem-se. Cumpra-se.")
-    autos = re.search(r"Nº do processo[^\n]*\n\s*(\S+)", pagina)
-    uc = re.search(r"unidade consumidora nº\s+(\S+)", decisao, re.I)
-    assert autos and campos["autos"] == autos[1]
-    assert uc and campos["uc"] == uc[1].rstrip(",.")
-    with TemporaryDirectory(dir=REAIS) as pasta:
-        destino = caminho_oficio(pasta, campos["autos"])
-        preencher(REAIS / "LIMN - SEF - SUSP SCEE.docx", campos, destino)
-        assert texto_oficio(destino).count("PREENCHER") == 2
+    for campo in CAMPOS:
+        paragrafo = documento.add_paragraph()
+        if campo == "dispositivo":
+            paragrafo.alignment = 3
+            paragrafo.paragraph_format.left_indent = 180
+            paragrafo.paragraph_format.space_after = 240
+        marcador = paragrafo.add_run("PREENCHER ." if campo == "autor" else "PREENCHER")
+        marcador.font.name = "Arial"
+        marcador.bold = True
+        if campo == "dispositivo":
+            paragrafo.add_run(" ")
+            paragrafo.add_run(".")
+        if campo == "evento":
+            paragrafo.add_run(" .")
+    documento.save(modelo)
+
+    destino = tmp_path / "oficio.docx"
+    preencher(
+        modelo,
+        {"dispositivo": "Defiro o pedido\nnos termos acima.\n\nintimem-se.\nCumpra-se.",
+         "autor": "Nome fictício.", "evento": "10"},
+        destino,
+        numero_oficio="123",
+        sgd="4567",
+        data="29/02/2028",
+    )
+    saida = Document(destino)
+    assert [p.text for p in saida.paragraphs[1:4]] == [
+        "OFÍCIO Nº 123/2028-GAB/PGE ",
+        "SGD Nº 2028/09069/4567\t",
+        "  Palmas, 29 de fevereiro de 2028.",
+    ]
+    for original, atualizado in zip(documento.paragraphs[1:4], saida.paragraphs[1:4]):
+        assert [r.bold for r in atualizado.runs] == [r.bold for r in original.runs]
+        assert atualizado.alignment == original.alignment
+
+    assert saida.paragraphs[8].text == "Nome fictício."
+    dispositivo = saida.paragraphs[10:13]
+    assert [p.text for p in dispositivo] == [
+        "Defiro o pedido nos termos acima.", "intimem-se.", "Cumpra-se."
+    ]
+    for paragrafo in dispositivo:
+        assert paragrafo.alignment == 3
+        assert paragrafo.paragraph_format.left_indent == documento.paragraphs[10].paragraph_format.left_indent
+        assert paragrafo.paragraph_format.space_after == documento.paragraphs[10].paragraph_format.space_after
+        assert paragrafo.runs[0].font.name == "Arial"
+        assert paragrafo.runs[0].bold
+    assert saida.paragraphs[13].text == "10 ."
+
+    destino_vazio = tmp_path / "sem-dados.docx"
+    preencher(modelo, {}, destino_vazio)
+    assert [p.text for p in Document(destino_vazio).paragraphs[:4]] == [
+        p.text for p in documento.paragraphs[:4]
+    ]
+
+
+@pytest.mark.parametrize("data", ["1/01/2028", "29/02/2027", "01/13/2028"])
+def test_data_invalida(data):
+    with pytest.raises(ValueError, match="dd/mm/aaaa"):
+        validar_data(data)
+
+
+def test_nome_editado(tmp_path):
+    assert caminho_nomeado(tmp_path, 'Ofício: "Teste"?.DOCX') == tmp_path / "Ofício Teste.docx"
+    with pytest.raises(ValueError, match="válido"):
+        caminho_nomeado(tmp_path, "con.docx")
+
+
+MODELO_REAL = REAIS / "LIMN - SEF - SUSP SCEE.docx"
+
+
+@pytest.mark.skipif(not MODELO_REAL.is_file(), reason="Modelo real indisponível")
+def test_modelo_real_com_dados_inventados(tmp_path):
+    campos = dict.fromkeys(CAMPOS, "Dado fictício")
+    campos["dispositivo"] = "Defiro o pedido\nnos termos acima.\nIntimem-se."
+    campos["uc"] = "123.456.789-00."
+    destino = tmp_path / "oficio.docx"
+    preencher(MODELO_REAL, campos, destino, numero_oficio="321", sgd="987", data="01/03/2028")
+    texto = "\n".join(
+        paragrafo.text
+        for paragrafo in Document(destino).element.body.xpath(".//w:p")
+    )
+    assert "OFÍCIO Nº 321/2028-GAB/PGE" in texto
+    assert "SGD Nº 2028/09069/987" in texto
+    assert "Palmas, 1 de março de 2028." in texto
+    assert "Defiro o pedido nos termos acima.\nIntimem-se." in texto
+    assert "Intimem-se. ." not in texto
+    assert "123.456.789-00.." not in texto
+    assert "PREENCHER" not in texto

@@ -1,4 +1,5 @@
 import argparse
+from datetime import date
 import json
 import os
 import tkinter as tk
@@ -12,7 +13,7 @@ from docx.opc.exceptions import PackageNotFoundError
 from .atalho import criar_atalho
 from .eproc import E_PROC_HOST, SEM_ABAS, ler_processo, listar_abas
 from .extracao import extrair_campos
-from .oficio import CAMPOS, MARCADOR, caminho_oficio, preencher
+from .oficio import CAMPOS, MARCADOR, caminho_nomeado, preencher, validar_data
 from .simulador import HOST
 
 
@@ -37,7 +38,10 @@ class Aplicativo(ttk.Frame):
         self.abas = []
         self.campos = {}
         self.valores = {}
-        self.pasta_oficio = None
+        self.nome = tk.StringVar(value=f"Oficio - {MARCADOR}")
+        self.numero_oficio = tk.StringVar()
+        self.sgd = tk.StringVar()
+        self.data = tk.StringVar(value=date.today().strftime("%d/%m/%Y"))
         appdata = os.environ.get("APPDATA")
         self.config = Path(appdata) / "Repetitivo" / "config.json" if appdata else None
 
@@ -48,43 +52,71 @@ class Aplicativo(ttk.Frame):
             cabecalho, text="Abra o processo no Chrome e revise os campos antes de gerar o Word."
         ).pack(anchor="w")
 
-        selecao = ttk.LabelFrame(self, text="1. Modelo e pasta", padding=(10, 6))
+        menu = tk.Menu(janela)
+        ferramentas = tk.Menu(menu, tearoff=False)
+        ferramentas.add_command(label="Criar atalho do Chrome", command=self.criar_atalho)
+        ferramentas.add_command(label="Abrir pasta de saída", command=self.abrir_pasta)
+        menu.add_cascade(label="Ferramentas", menu=ferramentas)
+        janela.configure(menu=menu)
+
+        selecao = ttk.LabelFrame(self, text="1. Modelo", padding=(10, 6))
         selecao.grid(row=1, column=0, sticky="ew", pady=(0, 6))
         selecao.columnconfigure(1, weight=1)
         self.seletor(selecao, 0, "Modelo Word", self.modelo, self.escolher_modelo)
-        self.seletor(selecao, 1, "Pasta de saída", self.pasta, self.escolher_pasta)
-
-        ttk.Button(selecao, text="Criar atalho do Chrome", command=self.criar_atalho).grid(
-            row=2, column=1, sticky="w", pady=(4, 0)
-        )
-
-        leitura = ttk.LabelFrame(self, text="2. Ler processo", padding=(10, 6))
+        leitura = ttk.LabelFrame(self, text="2. Processo no Chrome", padding=(10, 6))
         leitura.grid(row=2, column=0, sticky="ew", pady=(0, 6))
-        leitura.columnconfigure(1, weight=1)
-        ttk.Label(leitura, text="Aba aberta no Chrome").grid(
-            row=0, column=0, sticky="w", padx=(0, 10)
-        )
         self.seletor_abas = ttk.Combobox(leitura, state="readonly")
-        self.seletor_abas.grid(row=0, column=1, sticky="ew", pady=2)
+        self.seletor_abas.pack(fill="x", pady=2)
+        botoes_leitura = ttk.Frame(leitura)
+        botoes_leitura.pack(anchor="w", pady=(4, 0))
         self.botao_atualizar = ttk.Button(
-            leitura, text="Atualizar abas", command=self.atualizar_abas
+            botoes_leitura, text="Atualizar abas", command=self.atualizar_abas
         )
-        self.botao_atualizar.grid(row=0, column=2, padx=(6, 0), pady=2)
-        self.botao_ler = ttk.Button(leitura, text="Ler processo", command=self.ler)
-        self.botao_ler.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.botao_atualizar.pack(side="left", padx=(0, 6))
+        self.botao_ler = ttk.Button(
+            botoes_leitura, text="Ler processo", style="Principal.TButton", command=self.ler
+        )
+        self.botao_ler.pack(side="left")
 
-        revisao = ttk.LabelFrame(self, text="3. Conferir e gerar", padding=(10, 6))
-        revisao.grid(row=3, column=0, sticky="nsew")
+        etapa = ttk.LabelFrame(self, text="3. Conferir e gerar", padding=(10, 6))
+        etapa.grid(row=3, column=0, sticky="nsew")
+        etapa.columnconfigure(0, weight=1)
+        etapa.rowconfigure(0, weight=1)
+        fundo = ttk.Style().lookup("TFrame", "background")
+        self.canvas = tk.Canvas(etapa, highlightthickness=0, background=fundo)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        barra = ttk.Scrollbar(etapa, orient="vertical", command=self.canvas.yview)
+        barra.grid(row=0, column=1, sticky="ns")
+        self.canvas.configure(yscrollcommand=barra.set)
+        revisao = ttk.Frame(self.canvas)
+        conteudo = self.canvas.create_window((0, 0), window=revisao, anchor="nw")
+        self.canvas.bind(
+            "<Configure>", lambda evento: self.canvas.itemconfigure(conteudo, width=evento.width)
+        )
+        revisao.bind(
+            "<Configure>", lambda _: self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        )
+        janela.bind("<MouseWheel>", self.rolar_revisao)
+
         revisao.columnconfigure(1, weight=1)
-        for linha, (campo, rotulo) in enumerate(CAMPOS.items()):
+        dados = ttk.LabelFrame(revisao, text="Dados do ofício", padding=(10, 6))
+        dados.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        dados.columnconfigure(1, weight=1)
+        for linha, (rotulo, variavel) in enumerate(
+            (("Nº do ofício", self.numero_oficio), ("Nº SGD", self.sgd), ("Data", self.data))
+        ):
+            ttk.Label(dados, text=rotulo).grid(row=linha, column=0, sticky="w", padx=(0, 10))
+            ttk.Entry(dados, textvariable=variavel).grid(row=linha, column=1, sticky="ew", pady=2)
+
+        for linha, (campo, rotulo) in enumerate(CAMPOS.items(), start=1):
             ttk.Label(revisao, text=rotulo).grid(
                 row=linha, column=0, sticky="nw", padx=(0, 10), pady=2
             )
             if campo == "dispositivo":
-                entrada = tk.Text(revisao, height=3, width=35, wrap="word",
+                entrada = tk.Text(revisao, height=8, width=35, wrap="word",
                                   font="TkDefaultFont", undo=True)
-                revisao.rowconfigure(linha, weight=1)
                 entrada.bind("<<Modified>>", self.dispositivo_alterado)
+                entrada.bind("<MouseWheel>", self.rolar_revisao)
             else:
                 variavel = self.valores[campo] = tk.StringVar()
                 entrada = ttk.Entry(revisao, textvariable=variavel)
@@ -96,25 +128,48 @@ class Aplicativo(ttk.Frame):
             self.campos[campo] = entrada
             self.destacar(campo)
 
-        acoes = ttk.Frame(revisao)
-        acoes.grid(row=len(CAMPOS), column=0, columnspan=3, sticky="e", pady=(6, 0))
-        self.botao_pasta = ttk.Button(acoes, text="Abrir pasta", command=self.abrir_pasta)
-        self.botao_pasta.state(["disabled"])
-        self.botao_pasta.pack(side="left", padx=(0, 6))
+        acoes = ttk.Frame(self)
+        acoes.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        acoes.columnconfigure(1, weight=1)
+        ttk.Label(acoes, text="Nome do arquivo").grid(row=0, column=0, padx=(0, 8))
+        ttk.Entry(acoes, textvariable=self.nome).grid(row=0, column=1, sticky="ew")
         self.botao_gerar = ttk.Button(
             acoes, text="Gerar ofício", style="Principal.TButton", command=self.gerar
         )
-        self.botao_gerar.pack(side="left")
+        self.botao_gerar.grid(row=0, column=2, padx=6)
+        ttk.Button(acoes, text="Abrir pasta", command=self.abrir_pasta).grid(row=0, column=3)
 
+        destino = ttk.Frame(self)
+        destino.grid(row=5, column=0, sticky="ew", pady=(4, 0))
+        destino.columnconfigure(0, weight=1)
+        self.rotulo_pasta = ttk.Label(destino, text="Salvando em: selecione uma pasta")
+        self.rotulo_pasta.grid(row=0, column=0, sticky="w")
+        ttk.Button(destino, text="Alterar", command=self.escolher_pasta).grid(row=0, column=1)
+        self.pasta.trace_add("write", self.exibir_pasta)
         self.barra_status = ttk.Label(self, textvariable=self.status)
-        self.barra_status.grid(row=4, column=0, sticky="ew", pady=(8, 0))
+        self.barra_status.grid(row=6, column=0, sticky="ew", pady=(8, 0))
         self.bind("<Configure>", self.ajustar_status)
         self.carregar_config()
         janela.protocol("WM_DELETE_WINDOW", self.fechar)
         self.atualizar_abas()
 
+    def rolar_revisao(self, evento):
+        widget = self.winfo_containing(evento.x_root, evento.y_root)
+        while widget is not None:
+            if widget is self.canvas:
+                passos = int(evento.delta / 120) or (1 if evento.delta > 0 else -1)
+                if evento.delta:
+                    self.canvas.yview_scroll(-passos, "units")
+                return "break"
+            widget = widget.master
+
     def ajustar_status(self, evento):
         self.barra_status.configure(wraplength=max(1, evento.width - 32))
+        self.rotulo_pasta.configure(wraplength=max(1, evento.width - 140))
+
+    def exibir_pasta(self, *_):
+        pasta = self.pasta.get() or "selecione uma pasta"
+        self.rotulo_pasta.configure(text=f"Salvando em: {pasta}")
 
     def carregar_config(self):
         if self.config is None:
@@ -131,7 +186,7 @@ class Aplicativo(ttk.Frame):
                 if isinstance(dados.get(chave), str):
                     variavel.set(dados[chave])
 
-    def fechar(self):
+    def salvar_config(self):
         if self.config is not None:
             try:
                 self.config.parent.mkdir(parents=True, exist_ok=True)
@@ -139,6 +194,9 @@ class Aplicativo(ttk.Frame):
                 self.config.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
             except OSError:
                 messagebox.showwarning("Configuração", "Não foi possível salvar o modelo e a pasta.")
+
+    def fechar(self):
+        self.salvar_config()
         self.winfo_toplevel().destroy()
 
     def mostrar_status(self, texto, *, erro=False):
@@ -166,9 +224,10 @@ class Aplicativo(ttk.Frame):
             self.modelo.set(caminho)
 
     def escolher_pasta(self):
-        caminho = filedialog.askdirectory()
+        caminho = filedialog.askdirectory(initialdir=self.pasta.get() or None)
         if caminho:
             self.pasta.set(caminho)
+            self.salvar_config()
 
     def valor_campo(self, campo):
         entrada = self.campos[campo]
@@ -270,37 +329,50 @@ class Aplicativo(ttk.Frame):
             inicio = "1.0" if campo == "dispositivo" else 0
             entrada.delete(inicio, "end")
             entrada.insert(inicio, valor)
+        self.nome.set(f"Oficio - {resultado['autos'] or MARCADOR}")
         faltantes = sum(campo_vazio(valor or "") for valor in resultado.values())
         encontrados = len(CAMPOS) - faltantes
         self.mostrar_status(f"Leitura concluída: {encontrados} campos encontrados, {faltantes} para preencher")
 
     def abrir_pasta(self):
+        pasta = self.pasta.get()
+        if not pasta:
+            self.mostrar_status("Escolha a pasta de saída.", erro=True)
+            return
         try:
-            os.startfile(self.pasta_oficio)
+            os.startfile(pasta)
         except OSError:
             self.mostrar_status("Não foi possível abrir a pasta do ofício.", erro=True)
 
     def gerar(self):
-        modelo, pasta = self.modelo.get(), self.pasta.get()
-        if not modelo or not pasta:
-            self.mostrar_status("Escolha o modelo Word e a pasta de saída.", erro=True)
+        modelo = self.modelo.get()
+        if not modelo:
+            self.mostrar_status("Escolha o modelo Word.", erro=True)
             return
         campos = {campo: self.valor_campo(campo).strip() for campo in CAMPOS}
+        dados = {
+            "numero_oficio": self.numero_oficio.get().strip(),
+            "sgd": self.sgd.get().strip(),
+            "data": self.data.get().strip(),
+        }
         try:
-            destino = caminho_oficio(pasta, campos["autos"])
+            validar_data(dados["data"])
+            if not self.pasta.get():
+                self.escolher_pasta()
+                if not self.pasta.get():
+                    return
+            destino = caminho_nomeado(self.pasta.get(), self.nome.get())
             try:
-                preencher(modelo, campos, destino)
+                preencher(modelo, campos, destino, **dados)
             except FileExistsError:
                 if not messagebox.askyesno("Gerar ofício", f"Substituir {destino.name}?"):
                     return
-                preencher(modelo, campos, destino, sobrescrever=True)
+                preencher(modelo, campos, destino, sobrescrever=True, **dados)
         except ValueError as erro:
             self.mostrar_status(str(erro), erro=True)
         except (OSError, PackageNotFoundError):
             self.mostrar_status("Confira se o modelo e a pasta estão acessíveis.", erro=True)
         else:
-            self.pasta_oficio = destino.resolve().parent
-            self.botao_pasta.state(["!disabled"])
             self.mostrar_status(f"Ofício salvo em {destino.resolve()}")
 
 

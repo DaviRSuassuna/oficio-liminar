@@ -127,4 +127,7 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
     preencher(modelo, campos, destino)
     paragrafos = [paragrafo.text for paragrafo in Document(destino).paragraphs]
     assert MARCADOR not in "\n".join(paragrafos)
-    assert paragrafos == list(campos.values())
+    esperado = []
+    for campo, valor in campos.items():
+        esperado += valor.split("\n\n") if campo == "dispositivo" else [valor]
+    assert paragrafos == esperado
