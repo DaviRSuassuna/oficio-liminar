@@ -13,10 +13,10 @@ SELETORES_CHAVE = (
 )
 
 
-def selecionar_aba(paginas):
+def selecionar_aba(paginas, host=E_PROC_HOST):
     candidatas = [
         pagina for pagina in reversed(paginas)
-        if urlsplit(pagina.url).hostname == E_PROC_HOST
+        if urlsplit(pagina.url).hostname == host
         and urlsplit(pagina.url).path.startswith("/eprocV2_prod_1grau/")
     ]
     for pagina in candidatas:
@@ -63,7 +63,7 @@ def dados_do_processo(pagina):
     }""")
 
 
-def ler_processo():
+def ler_processo(host=E_PROC_HOST):
     with sync_playwright() as playwright:
         try:
             navegador = playwright.chromium.connect_over_cdp(CDP_URL, timeout=5000)
@@ -71,7 +71,9 @@ def ler_processo():
             raise RuntimeError("Abra o Chrome com depuração remota na porta 9222.") from None
 
         try:
-            pagina = selecionar_aba([aba for contexto in navegador.contexts for aba in contexto.pages])
+            pagina = selecionar_aba(
+                [aba for contexto in navegador.contexts for aba in contexto.pages], host
+            )
             revelar_chave(pagina)
             dados_dom = dados_do_processo(pagina)
             texto_pagina = pagina.locator("body").inner_text(timeout=5000)
