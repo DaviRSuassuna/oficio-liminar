@@ -4,7 +4,7 @@
 <title>Processo fictício</title>
 <h1>Consulta Processual - Detalhes do Processo</h1>
 <dl>
-  <dt>Nº do processo</dt><dd id="txtNumProcesso">0000456-00.2026.8.27.0000</dd>
+  <dt>Nº do processo</dt><dd id="txtNumProcesso">{{autos}}</dd>
   <dt>Classe</dt><dd>Mandado de Segurança</dd>
   <dt>Órgão Julgador</dt><dd id="txtOrgaoJulgador">Juizo da 2ª Vara da Fazenda Pública de Vila Inventada</dd>
 </dl>
@@ -17,14 +17,14 @@
 <h2>Partes e Representantes</h2>
 <table>
   <tr><th>AUTOR</th><th>RÉU</th></tr>
-  <tr><td>MARINA CENÁRIO FICTÍCIO ( 000.000.000-00 ) - Pessoa Física</td><td>ESTADO DO TOCANTINS</td></tr>
+  <tr><td>{{autor}} ( 000.000.000-00 ) - Pessoa Física</td><td>ESTADO DO TOCANTINS</td></tr>
 </table>
 <h2>Eventos</h2>
 <table>
   <tr><th>Evento</th><th>Descrição</th><th>Documento</th></tr>
   <tr><td>1</td><td>Distribuição</td><td></td></tr>
-  <tr><td>4</td><td>Decisão preliminar</td><td><a target="_blank" rel="opener" href="controlador.php?acao=acessar_documento&amp;evento=4">DECDESPA1</a></td></tr>
+  <tr><td>4</td><td>Decisão preliminar</td><td><a target="_blank" rel="opener" href="controlador.php?acao=acessar_documento&amp;num_processo={{num_processo}}&amp;evento=4">DECDESPA1</a></td></tr>
   <tr><td>7</td><td>Juntada de manifestação</td><td></td></tr>
-  <tr><td>10</td><td>Decisão - Concessão - Liminar</td><td><a target="_blank" rel="opener" href="controlador.php?acao=acessar_documento&amp;evento=10">DECDESPA1</a></td></tr>
+  <tr><td>10</td><td>Decisão - Concessão - Liminar</td><td><a target="_blank" rel="opener" href="controlador.php?acao=acessar_documento&amp;num_processo={{num_processo}}&amp;evento=10">DECDESPA1</a></td></tr>
 </table>
 </html>

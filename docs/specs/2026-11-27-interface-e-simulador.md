@@ -35,3 +35,12 @@ PyInstaller, classe da ação, outros modelos.
 ## Verificação
 - `.venv\Scripts\python -m pytest -q -p no:cacheprovider --basetemp=%TEMP%\rep-pytest-N` verde, incluindo o E2E.
 - `python -m repetitivo.app --simulador` abre o Chrome e a janela, e o fluxo completo gera o ofício.
+
+## Parte C: escolher a aba do processo (pedido do Davi, 27/11)
+| # | Requisito |
+|---|---|
+| A1 | `eproc.listar_abas(host)` devolve as abas de detalhes do processo do eproc abertas no Chrome (CDP), cada uma com um identificador estável na sessão, o número do processo (do parâmetro `num_processo` da URL formatado no padrão CNJ, ou do texto da página) e o título |
+| A2 | `ler_processo(host, aba=None)` lê a aba escolhida; sem escolha, mantém o comportamento atual |
+| A3 | Na etapa 2 da janela: lista suspensa "Processo aberto no Chrome" mostrando "<nº do processo> - <título curto>", botão "Atualizar abas", e a lista é atualizada ao abrir a janela e antes de cada leitura se estiver vazia. Sem abas: status explica o que abrir. A busca de abas também roda fora da thread do tkinter |
+| A4 | Simulador: dois processos fictícios diferentes (outro autor, outra UC, outro número), cada um em sua aba ao iniciar `--simulador`. Rota pelo parâmetro `num_processo` |
+| A5 | Teste E2E: com as duas abas, `listar_abas` devolve 2 e ler cada uma traz os dados do processo certo |

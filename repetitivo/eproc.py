@@ -1,7 +1,11 @@
 import re
-from urllib.parse import urlsplit
+from contextlib import contextmanager
+from dataclasses import dataclass
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import Error, sync_playwright
+
+from .extracao import identificar_autos
 
 
 CDP_URL = "http://127.0.0.1:9222"
@@ -13,19 +17,69 @@ SELETORES_CHAVE = (
 )
 
 
-def selecionar_aba(paginas, host=E_PROC_HOST):
-    candidatas = [
-        pagina for pagina in reversed(paginas)
-        if urlsplit(pagina.url).hostname == host
-        and urlsplit(pagina.url).path.startswith("/eprocV2_prod_1grau/")
-    ]
-    for pagina in candidatas:
-        if "processo_selecionar" in urlsplit(pagina.url).query:
-            return pagina
-    for pagina in candidatas:
+SEM_ABAS = "Abra os detalhes do processo em uma aba do eproc TJTO de 1º grau."
+
+
+@dataclass(frozen=True)
+class AbaProcesso:
+    id: str
+    numero: str | None
+    titulo: str
+
+
+def paginas_de_processo(paginas, host):
+    outras = []
+    for pagina in reversed(paginas):
+        url = urlsplit(pagina.url)
+        if url.hostname != host or not url.path.startswith("/eprocV2_prod_1grau/"):
+            continue
+        if "processo_selecionar" in url.query:
+            yield pagina
+        else:
+            outras.append(pagina)
+    for pagina in outras:
         if pagina.get_by_text("Órgão Julgador", exact=False).count():
-            return pagina
-    raise RuntimeError("Abra os detalhes do processo em uma aba do eproc TJTO de 1º grau.")
+            yield pagina
+
+
+def selecionar_aba(paginas, host=E_PROC_HOST):
+    pagina = next(paginas_de_processo(paginas, host), None)
+    if pagina is None:
+        raise RuntimeError(SEM_ABAS)
+    return pagina
+
+
+def identificar_aba(pagina):
+    sessao = pagina.context.new_cdp_session(pagina)
+    try:
+        return sessao.send("Target.getTargetInfo")["targetInfo"]["targetId"]
+    finally:
+        sessao.detach()
+
+
+def numero_da_aba(pagina):
+    parametros = parse_qs(urlsplit(pagina.url).query)
+    numero = parametros.get("num_processo", [""])[0]
+    partes = re.fullmatch(r"(\d{7})(\d{2})(\d{4})(\d)(\d{2})(\d{4})", numero)
+    if partes:
+        return "{}-{}.{}.{}.{}.{}".format(*partes.groups())
+    return identificar_autos(numero) or identificar_autos(
+        pagina.locator("body").inner_text(timeout=5000)
+    )
+
+
+def listar_abas(host=E_PROC_HOST):
+    with conectar_chrome() as navegador:
+        paginas = [pagina for contexto in navegador.contexts for pagina in contexto.pages]
+        try:
+            return [
+                AbaProcesso(identificar_aba(pagina), numero_da_aba(pagina), pagina.title())
+                for pagina in paginas_de_processo(paginas, host)
+            ]
+        except Error:
+            raise RuntimeError(
+                "Não foi possível listar as abas do eproc. Atualize as abas."
+            ) from None
 
 
 def revelar_chave(pagina):
@@ -63,17 +117,31 @@ def dados_do_processo(pagina):
     }""")
 
 
-def ler_processo(host=E_PROC_HOST):
+@contextmanager
+def conectar_chrome():
     with sync_playwright() as playwright:
         try:
             navegador = playwright.chromium.connect_over_cdp(CDP_URL, timeout=5000)
         except Error:
             raise RuntimeError("Abra o Chrome com depuração remota na porta 9222.") from None
 
+        yield navegador
+
+
+def ler_processo(host=E_PROC_HOST, aba=None):
+    with conectar_chrome() as navegador:
         try:
-            pagina = selecionar_aba(
-                [aba for contexto in navegador.contexts for aba in contexto.pages], host
-            )
+            paginas = [pagina for contexto in navegador.contexts for pagina in contexto.pages]
+            if aba is None:
+                pagina = selecionar_aba(paginas, host)
+            else:
+                pagina = next(
+                    (pagina for pagina in paginas_de_processo(paginas, host)
+                     if identificar_aba(pagina) == aba),
+                    None,
+                )
+                if pagina is None:
+                    raise RuntimeError("A aba selecionada saiu dos detalhes do processo. Atualize as abas.")
             revelar_chave(pagina)
             dados_dom = dados_do_processo(pagina)
             texto_pagina = pagina.locator("body").inner_text(timeout=5000)

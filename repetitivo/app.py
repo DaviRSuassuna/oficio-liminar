@@ -9,7 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from docx.opc.exceptions import PackageNotFoundError
 
-from .eproc import E_PROC_HOST, ler_processo
+from .eproc import E_PROC_HOST, SEM_ABAS, ler_processo, listar_abas
 from .extracao import extrair_campos
 from .oficio import CAMPOS, MARCADOR, caminho_oficio, preencher
 from .simulador import HOST, abrir_chrome, localizar_chrome, servidor
@@ -33,6 +33,7 @@ class Aplicativo(ttk.Frame):
         self.pasta = tk.StringVar()
         self.status = tk.StringVar(value="Pronto")
         self.resultados = Queue()
+        self.abas = []
         self.campos = {}
         self.valores = {}
         self.pasta_oficio = None
@@ -54,8 +55,18 @@ class Aplicativo(ttk.Frame):
 
         leitura = ttk.LabelFrame(self, text="2. Ler processo", padding=(10, 6))
         leitura.grid(row=2, column=0, sticky="ew", pady=(0, 6))
+        leitura.columnconfigure(1, weight=1)
+        ttk.Label(leitura, text="Processo aberto no Chrome").grid(
+            row=0, column=0, sticky="w", padx=(0, 10)
+        )
+        self.seletor_abas = ttk.Combobox(leitura, state="readonly")
+        self.seletor_abas.grid(row=0, column=1, sticky="ew", pady=2)
+        self.botao_atualizar = ttk.Button(
+            leitura, text="Atualizar abas", command=self.atualizar_abas
+        )
+        self.botao_atualizar.grid(row=0, column=2, padx=(6, 0), pady=2)
         self.botao_ler = ttk.Button(leitura, text="Ler processo", command=self.ler)
-        self.botao_ler.pack(anchor="w")
+        self.botao_ler.grid(row=1, column=0, sticky="w", pady=(4, 0))
 
         revisao = ttk.LabelFrame(self, text="3. Conferir e gerar", padding=(10, 6))
         revisao.grid(row=3, column=0, sticky="nsew")
@@ -95,6 +106,7 @@ class Aplicativo(ttk.Frame):
         self.bind("<Configure>", self.ajustar_status)
         self.carregar_config()
         janela.protocol("WM_DELETE_WINDOW", self.fechar)
+        self.atualizar_abas()
 
     def ajustar_status(self, evento):
         self.barra_status.configure(wraplength=max(1, evento.width - 32))
@@ -166,29 +178,77 @@ class Aplicativo(ttk.Frame):
         self.clipboard_clear()
         self.clipboard_append(self.valor_campo(campo))
 
+    def ocupar_leitura(self, ocupado):
+        estado = ["disabled"] if ocupado else ["!disabled"]
+        for controle in (self.botao_ler, self.botao_atualizar, self.seletor_abas):
+            controle.state(estado)
+
+    def atualizar_abas(self, *, ler_depois=False):
+        indice = self.seletor_abas.current()
+        aba_anterior = self.abas[indice].id if indice >= 0 else None
+        self.ocupar_leitura(True)
+        self.mostrar_status("Buscando abas do processo...")
+        self.iniciar_busca(listar_abas, lambda resultado: self.exibir_abas(
+            resultado, aba_anterior, ler_depois
+        ))
+
+    def exibir_abas(self, resultado, aba_anterior, ler_depois):
+        self.ocupar_leitura(False)
+        self.abas = [] if isinstance(resultado, str) else resultado
+        self.seletor_abas.set("")
+        self.seletor_abas.configure(values=[
+            f"{aba.numero or 'Número indisponível'} - {aba.titulo[:55]}"
+            for aba in self.abas
+        ])
+        if isinstance(resultado, str):
+            self.mostrar_status(resultado, erro=True)
+        elif not self.abas:
+            self.mostrar_status(SEM_ABAS)
+        else:
+            indice = next(
+                (indice for indice, aba in enumerate(self.abas) if aba.id == aba_anterior),
+                0,
+            )
+            self.seletor_abas.current(indice)
+            if ler_depois:
+                self.ler()
+            else:
+                self.mostrar_status("Pronto")
+
     def ler(self):
-        self.botao_ler.state(["disabled"])
+        if not self.abas:
+            self.atualizar_abas(ler_depois=True)
+            return
+        aba = self.abas[self.seletor_abas.current()].id
+        self.ocupar_leitura(True)
         self.botao_gerar.state(["disabled"])
         self.mostrar_status("Lendo processo...")
-        Thread(target=self.ler_em_segundo_plano, daemon=True).start()
-        self.after(100, self.conferir_leitura)
+        self.iniciar_busca(
+            lambda host: extrair_campos(*ler_processo(host=host, aba=aba)), self.exibir_leitura
+        )
 
-    def ler_em_segundo_plano(self):
+    def iniciar_busca(self, operacao, exibir):
+        Thread(target=self.buscar_em_segundo_plano, args=(operacao,), daemon=True).start()
+        self.after(100, self.conferir_busca, exibir)
+
+    def buscar_em_segundo_plano(self, operacao):
         try:
-            self.resultados.put(extrair_campos(*ler_processo(host=self.host)))
+            self.resultados.put(operacao(self.host))
         except RuntimeError as erro:
             self.resultados.put(str(erro))
         except Exception:
-            self.resultados.put("Ocorreu um erro ao ler os dados do processo.")
+            self.resultados.put("Ocorreu um erro ao consultar o Chrome.")
 
-    def conferir_leitura(self):
+    def conferir_busca(self, exibir):
         try:
             resultado = self.resultados.get_nowait()
         except Empty:
-            self.after(100, self.conferir_leitura)
+            self.after(100, self.conferir_busca, exibir)
             return
+        exibir(resultado)
 
-        self.botao_ler.state(["!disabled"])
+    def exibir_leitura(self, resultado):
+        self.ocupar_leitura(False)
         self.botao_gerar.state(["!disabled"])
         if isinstance(resultado, str):
             self.mostrar_status(resultado, erro=True)
@@ -235,7 +295,7 @@ class Aplicativo(ttk.Frame):
 
 def main():
     parser = argparse.ArgumentParser(description=TITULO)
-    parser.add_argument("--simulador", action="store_true", help="Abre um processo fictício no Chrome")
+    parser.add_argument("--simulador", action="store_true", help="Abre dois processos fictícios no Chrome")
     argumentos = parser.parse_args()
 
     janela = tk.Tk()
