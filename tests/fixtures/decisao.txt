@@ -1,0 +1,14 @@
+Evento 99 - DECDESPA1
+III – DISPOSITIVO
+
+Ante o exposto, defiro a medida para a unidade consumidora nº 123.456.789-00.
+https://example.invalid/decisao
+1/2
+01/01/26, 10:00
+Evento 99 - DECDESPA1
+
+A medida também abrange a unidade consumidora nº 987.654.321-00.
+A primeira unidade consumidora nº 123.456.789-00 permanece abrangida.
+
+Cidade Exemplo-TO, data certificada no sistema.
+Documento eletrônico assinado.
