@@ -1,20 +1,14 @@
-import json
-import os
+import errno
 import socket
-import subprocess
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Thread
-from time import monotonic, sleep
 from urllib.parse import parse_qs, urlsplit
-from urllib.request import urlopen
-
-from .eproc import CDP_URL, conectar_chrome
 
 
 HOST = "127.0.0.1"
+PORTA = 8765
 ROTA = "/eprocV2_prod_1grau/controlador.php"
 PAGINAS = Path(__file__).resolve().parents[1] / "simulador"
 
@@ -60,73 +54,44 @@ class PaginaSimulada(BaseHTTPRequestHandler):
         pass
 
 
+class ServidorSimulado(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def url_processo(porta, numero):
+    return f"http://{HOST}:{porta}{ROTA}?acao=processo_selecionar&num_processo={numero}"
+
+
 @contextmanager
-def servidor():
-    with ThreadingHTTPServer((HOST, 0), PaginaSimulada) as http:
+def servidor(porta=0):
+    with ServidorSimulado((HOST, porta), PaginaSimulada) as http:
         thread = Thread(target=http.serve_forever, daemon=True)
         thread.start()
         try:
-            yield (
-                f"http://{HOST}:{http.server_port}{ROTA}?acao=processo_selecionar"
-                f"&num_processo={PRIMEIRO_PROCESSO}"
-            )
+            yield url_processo(http.server_port, PRIMEIRO_PROCESSO)
         finally:
             http.shutdown()
             thread.join()
 
 
-def localizar_chrome():
-    for variavel in ("PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "LOCALAPPDATA"):
-        pasta = os.environ.get(variavel)
-        if pasta:
-            caminho = Path(pasta) / "Google" / "Chrome" / "Application" / "chrome.exe"
-            if caminho.is_file():
-                return caminho
-    return None
+def main():
+    try:
+        with ServidorSimulado((HOST, PORTA), PaginaSimulada) as http:
+            for numero in PROCESSOS:
+                print(url_processo(PORTA, numero), flush=True)
+            http.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    except OSError as erro:
+        if erro.errno == errno.EADDRINUSE or getattr(erro, "winerror", None) in (10013, 10048):
+            raise SystemExit(f"A porta {PORTA} já está ocupada.") from None
+        raise
 
 
-@contextmanager
-def abrir_chrome(executavel, url, *, headless=False, pasta_temporaria=None):
-    porta = urlsplit(CDP_URL).port
-    with socket.socket() as teste_porta:
-        try:
-            teste_porta.bind((HOST, porta))
-        except OSError as erro:
-            raise RuntimeError(f"A porta {porta} está indisponível para o simulador.") from erro
-
-    with TemporaryDirectory(prefix="repetitivo-chrome-", dir=pasta_temporaria,
-                            ignore_cleanup_errors=True) as perfil:
-        argumentos = [
-            str(executavel), f"--remote-debugging-port={porta}",
-            f"--user-data-dir={perfil}", "--no-first-run", "--no-default-browser-check",
-        ]
-        if headless:
-            argumentos.append("--headless")
-        processo = subprocess.Popen([*argumentos, url])
-        try:
-            prazo = monotonic() + 15
-            while monotonic() < prazo and processo.poll() is None:
-                try:
-                    with urlopen(f"{CDP_URL}/json/list", timeout=0.5) as resposta:
-                        abas = json.load(resposta)
-                    if any(aba.get("url") == url for aba in abas):
-                        break
-                except (OSError, ValueError):
-                    pass
-                sleep(0.1)
-            else:
-                raise RuntimeError("O Chrome não abriu a página simulada com depuração remota.")
-            with conectar_chrome() as navegador:
-                segunda_aba = navegador.contexts[0].new_page()
-                segunda_url = url.replace(
-                    f"num_processo={PRIMEIRO_PROCESSO}", f"num_processo={SEGUNDO_PROCESSO}"
-                )
-                segunda_aba.goto(segunda_url, wait_until="domcontentloaded")
-            yield
-        finally:
-            processo.terminate()
-            try:
-                processo.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                processo.kill()
-                processo.wait()
+if __name__ == "__main__":
+    main()

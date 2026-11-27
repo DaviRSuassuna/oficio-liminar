@@ -17,6 +17,7 @@ SELETORES_CHAVE = (
 )
 
 
+ABA_SEM_PROCESSO = "A aba selecionada não é uma página de detalhes de processo."
 SEM_ABAS = "Abra os detalhes do processo em uma aba do eproc TJTO de 1º grau."
 
 
@@ -25,6 +26,14 @@ class AbaProcesso:
     id: str
     numero: str | None
     titulo: str
+    dominio: str
+    eh_processo: bool
+
+    @property
+    def rotulo(self):
+        if self.eh_processo:
+            return f"{self.numero or 'Número indisponível'} - {self.titulo}"
+        return f"{self.titulo} ({self.dominio})"
 
 
 def paginas_de_processo(paginas, host):
@@ -72,10 +81,19 @@ def listar_abas(host=E_PROC_HOST):
     with conectar_chrome() as navegador:
         paginas = [pagina for contexto in navegador.contexts for pagina in contexto.pages]
         try:
-            return [
-                AbaProcesso(identificar_aba(pagina), numero_da_aba(pagina), pagina.title())
-                for pagina in paginas_de_processo(paginas, host)
-            ]
+            processos = list(paginas_de_processo(paginas, host))
+            abas = []
+            for pagina in processos + [p for p in paginas if p not in processos]:
+                eh_processo = pagina in processos
+                url = urlsplit(pagina.url)
+                abas.append(AbaProcesso(
+                    identificar_aba(pagina),
+                    numero_da_aba(pagina) if eh_processo else None,
+                    pagina.title() or "Sem título",
+                    url.hostname or url.scheme or "sem domínio",
+                    eh_processo,
+                ))
+            return abas
         except Error:
             raise RuntimeError(
                 "Não foi possível listar as abas do eproc. Atualize as abas."
@@ -123,7 +141,7 @@ def conectar_chrome():
         try:
             navegador = playwright.chromium.connect_over_cdp(CDP_URL, timeout=5000)
         except Error:
-            raise RuntimeError("Abra o Chrome com depuração remota na porta 9222.") from None
+            raise RuntimeError("Abra o Chrome pelo atalho Chrome eproc") from None
 
         yield navegador
 
@@ -136,27 +154,33 @@ def ler_processo(host=E_PROC_HOST, aba=None):
                 pagina = selecionar_aba(paginas, host)
             else:
                 pagina = next(
-                    (pagina for pagina in paginas_de_processo(paginas, host)
+                    (pagina for pagina in paginas
                      if identificar_aba(pagina) == aba),
                     None,
                 )
                 if pagina is None:
-                    raise RuntimeError("A aba selecionada saiu dos detalhes do processo. Atualize as abas.")
+                    raise RuntimeError("A aba selecionada foi fechada. Atualize as abas.")
+                if next(paginas_de_processo([pagina], host), None) is None:
+                    raise RuntimeError(ABA_SEM_PROCESSO)
             revelar_chave(pagina)
             dados_dom = dados_do_processo(pagina)
             texto_pagina = pagina.locator("body").inner_text(timeout=5000)
-            alvo = pagina.get_by_text(re.compile(r"^\s*DECDESP\w*\s*$", re.I)).last
-            if not alvo.count():
+            decisoes = pagina.get_by_text(re.compile(r"^\s*DECDESP\w*\s*$", re.I))
+            numeros = decisoes.evaluate_all(
+                "links => links.map(link => link.closest('tr')?.cells[0]?.innerText ?? '')"
+            )
+            if not numeros:
                 raise RuntimeError("Nenhuma decisão DECDESP foi encontrada na aba do processo.")
 
-            celula = alvo.locator("xpath=ancestor::tr[1]").locator("td").first
-            evento = None
-            if celula.count():
-                numero = re.match(r"\s*(\d{1,8})\b", celula.inner_text(timeout=2000))
-                evento = numero[1] if numero else None
+            eventos = [re.match(r"\s*(\d{1,8})\b", numero) for numero in numeros]
+            indice = max(
+                range(len(eventos)),
+                key=lambda i: (int(eventos[i][1]) if eventos[i] else -1, i),
+            )
+            evento = eventos[indice][1] if eventos[indice] else None
 
             with pagina.expect_popup(timeout=12000) as popup:
-                alvo.click(timeout=5000)
+                decisoes.nth(indice).click(timeout=5000)
             decisao = popup.value
             try:
                 decisao.wait_for_load_state("domcontentloaded", timeout=12000)

@@ -9,10 +9,11 @@ from tkinter import filedialog, messagebox, ttk
 
 from docx.opc.exceptions import PackageNotFoundError
 
+from .atalho import criar_atalho
 from .eproc import E_PROC_HOST, SEM_ABAS, ler_processo, listar_abas
 from .extracao import extrair_campos
 from .oficio import CAMPOS, MARCADOR, caminho_oficio, preencher
-from .simulador import HOST, abrir_chrome, localizar_chrome, servidor
+from .simulador import HOST
 
 
 TITULO = "Ofício de Liminar - SEFAZ"
@@ -53,10 +54,14 @@ class Aplicativo(ttk.Frame):
         self.seletor(selecao, 0, "Modelo Word", self.modelo, self.escolher_modelo)
         self.seletor(selecao, 1, "Pasta de saída", self.pasta, self.escolher_pasta)
 
+        ttk.Button(selecao, text="Criar atalho do Chrome", command=self.criar_atalho).grid(
+            row=2, column=1, sticky="w", pady=(4, 0)
+        )
+
         leitura = ttk.LabelFrame(self, text="2. Ler processo", padding=(10, 6))
         leitura.grid(row=2, column=0, sticky="ew", pady=(0, 6))
         leitura.columnconfigure(1, weight=1)
-        ttk.Label(leitura, text="Processo aberto no Chrome").grid(
+        ttk.Label(leitura, text="Aba aberta no Chrome").grid(
             row=0, column=0, sticky="w", padx=(0, 10)
         )
         self.seletor_abas = ttk.Combobox(leitura, state="readonly")
@@ -147,6 +152,14 @@ class Aplicativo(ttk.Frame):
             row=linha, column=2, padx=(6, 0), pady=2
         )
 
+    def criar_atalho(self):
+        try:
+            criar_atalho()
+        except RuntimeError as erro:
+            self.mostrar_status(str(erro), erro=True)
+        else:
+            self.mostrar_status("Atalho Chrome eproc criado na Área de Trabalho.")
+
     def escolher_modelo(self):
         caminho = filedialog.askopenfilename(filetypes=[("Modelo Word", "*.docx")])
         if caminho:
@@ -187,7 +200,7 @@ class Aplicativo(ttk.Frame):
         indice = self.seletor_abas.current()
         aba_anterior = self.abas[indice].id if indice >= 0 else None
         self.ocupar_leitura(True)
-        self.mostrar_status("Buscando abas do processo...")
+        self.mostrar_status("Buscando abas do Chrome...")
         self.iniciar_busca(listar_abas, lambda resultado: self.exibir_abas(
             resultado, aba_anterior, ler_depois
         ))
@@ -196,10 +209,7 @@ class Aplicativo(ttk.Frame):
         self.ocupar_leitura(False)
         self.abas = [] if isinstance(resultado, str) else resultado
         self.seletor_abas.set("")
-        self.seletor_abas.configure(values=[
-            f"{aba.numero or 'Número indisponível'} - {aba.titulo[:55]}"
-            for aba in self.abas
-        ])
+        self.seletor_abas.configure(values=[aba.rotulo for aba in self.abas])
         if isinstance(resultado, str):
             self.mostrar_status(resultado, erro=True)
         elif not self.abas:
@@ -213,7 +223,8 @@ class Aplicativo(ttk.Frame):
             if ler_depois:
                 self.ler()
             else:
-                self.mostrar_status("Pronto")
+                tem_processo = any(aba.eh_processo for aba in self.abas)
+                self.mostrar_status("Pronto" if tem_processo else SEM_ABAS)
 
     def ler(self):
         if not self.abas:
@@ -295,7 +306,7 @@ class Aplicativo(ttk.Frame):
 
 def main():
     parser = argparse.ArgumentParser(description=TITULO)
-    parser.add_argument("--simulador", action="store_true", help="Abre dois processos fictícios no Chrome")
+    parser.add_argument("--simulador", action="store_true", help="Aceita processos do simulador local")
     argumentos = parser.parse_args()
 
     janela = tk.Tk()
@@ -311,23 +322,8 @@ def main():
     estilo.configure("Principal.TButton", background="#155a91", foreground="white")
     estilo.map("Principal.TButton", background=[("active", "#104675")])
 
-    if not argumentos.simulador:
-        Aplicativo(janela)
-        janela.mainloop()
-        return
-
-    janela.withdraw()
-    chrome = localizar_chrome()
-    try:
-        if chrome is None:
-            raise RuntimeError("Google Chrome não foi encontrado nos caminhos padrão do Windows.")
-        with servidor() as url, abrir_chrome(chrome, url):
-            Aplicativo(janela, host=HOST)
-            janela.deiconify()
-            janela.mainloop()
-    except (OSError, RuntimeError) as erro:
-        messagebox.showerror("Modo simulador", str(erro), parent=janela)
-        janela.destroy()
+    Aplicativo(janela, host=HOST if argumentos.simulador else E_PROC_HOST)
+    janela.mainloop()
 
 
 if __name__ == "__main__":
