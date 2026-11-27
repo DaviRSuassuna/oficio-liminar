@@ -49,15 +49,21 @@ Os áudios da conversa não vieram na exportação.
 | X4 | Problema: copiar e colar repetido muitas vezes por dia. Escopo cresce aos poucos | Davi, 26/11 |
 | X5 | Interface: janela tkinter com "Ler processo", campos para conferir e corrigir e "Gerar ofício". Empacotada em .exe com PyInstaller | Davi, 26/11 |
 | X6 | Primeira versão parte da lógica do script do JP, corrigida, e cobre só este ofício | Davi, 26/11 |
+| X8 | Objetivo atual: protótipo | Davi, 27/11 |
+| X9 | Saída: botão para o usuário escolher a pasta onde salvar o .docx | Davi, 27/11 |
+| X10 | Nº do ofício, SGD e data do cabeçalho continuam manuais | Davi, 27/11 |
+| X11 | Autor pessoa jurídica: o texto troca "CPF" por "CNPJ" | Davi, 27/11 |
+| X12 | Protótipo transcreve o dispositivo inteiro (até antes de "<Cidade>-TO, data certificada"), editável na janela. Ajustar quando o JP responder | Davi, 27/11 (padrão provisório) |
+| X13 | Classe da ação fica fora do protótipo (o modelo não tem o campo) | Davi, 27/11 (padrão provisório) |
+| X14 | Chave do processo: o protótipo tenta o clique no ícone, como o script do JP. Se falhar, o campo fica "PREENCHER" e editável | Davi, 27/11 (padrão provisório) |
 | X7 | Testes usam os arquivos de `dados-reais/`, nunca versionados | Davi, 26/11 e 27/11 |
 
 ## Dúvidas
+Perguntar ao JP: 1, 2 e 7 (provisórios em X12 a X14).
+
 1. **Dispositivo:** transcrever o dispositivo inteiro (até "Intimem-se. Cumpra-se.", com custas e citação) ou só a parte da tutela (DEFIRO, abrangência da UC, DETERMINO a suspensão e o prazo à SEFAZ)?
 2. **Classe da ação:** o JP pediu, mas o modelo não tem esse campo. Entra no ofício? Onde?
-3. **CNPJ:** quando o autor for empresa, o texto vira "CNPJ"?
-4. **Cabeçalho:** nº do ofício, SGD e data continuam manuais ou o programa preenche (data de hoje, por exemplo)?
 5. **Várias decisões:** se o processo tiver mais de um DECDESP, usar o último ou o da liminar?
 6. **Várias UCs:** o modelo diz "unidade(s)". Juntar todas, separadas por vírgula?
 7. **Chave do processo:** onde exatamente fica o ícone? Um print da tela depois do clique resolve.
-8. **Saída:** salvar o .docx em qual pasta e com qual nome (ex.: número dos autos)?
 9. **Outros modelos:** existem outros ofícios parecidos que viriam depois?
