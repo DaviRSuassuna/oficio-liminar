@@ -4,6 +4,7 @@ from datetime import date
 import json
 import os
 from pathlib import Path
+from shutil import copyfile
 import sys
 from zipfile import BadZipFile
 
@@ -18,7 +19,8 @@ from .simulador import HOST
 
 TITULO = "Ofício de Liminar"
 ERROS_MODELO = (PackageNotFoundError, BadZipFile, XMLSyntaxError, OSError, KeyError)
-DADOS_OFICIO = {"numero_oficio": "Nº do ofício", "sgd": "Nº SGD", "data": "Data"}
+DADOS_OFICIO = oficio.DADOS_OFICIO
+RECURSOS = atalho.ICONE.parent
 
 
 def campo_vazio(valor):
@@ -163,6 +165,28 @@ class API:
         atalho.criar_atalho_programa()
         return "Atalhos criados na Área de Trabalho e no Menu Iniciar."
 
+    def abrir_guia_modelos(self):
+        guia = RECURSOS / "guia-modelos.pdf"
+        pasta = Path(os.environ["LOCALAPPDATA"]) / "Repetitivo"
+        pasta.mkdir(parents=True, exist_ok=True)
+        copia = pasta / guia.name
+        if not copia.exists() or copia.read_bytes() != guia.read_bytes():
+            copyfile(guia, copia)
+        os.startfile(copia)
+
+    def salvar_modelo_exemplo(self):
+        exemplo = RECURSOS / "modelo-exemplo.docx"
+        escolha = self._janela.create_file_dialog(
+            webview.FileDialog.SAVE, save_filename=exemplo.name, file_types=("Modelo Word (*.docx)",)
+        )
+        if escolha:
+            destino = Path(escolha[0])
+            if not destino.suffix:
+                destino = destino.with_suffix(".docx")
+            copyfile(exemplo, destino)
+            return f"Modelo salvo em {destino}"
+        return None
+
     def importar_pdf(self):
         caminho = self._escolher_arquivo("PDF (*.pdf)")
         if caminho is None:
@@ -195,7 +219,7 @@ class API:
     def previa(self, caminho):
         modelo = self._modelo(caminho)
         try:
-            return oficio.previa(modelo["caminho"])
+            return oficio.previa(modelo["caminho"], detalhes=True)
         except ERROS_MODELO as erro:
             raise RuntimeError("Não foi possível abrir o modelo Word.") from erro
 
@@ -220,8 +244,8 @@ class API:
 
     def gerar(self, caminho, valores, nome):
         modelo = self._modelo(caminho)
-        campos = {campo: valores[campo].strip() for campo in oficio.CAMPOS}
-        dados = {campo: valores[campo].strip() for campo in DADOS_OFICIO}
+        campos = {campo: valores.get(campo, "").strip() for campo in oficio.CAMPOS}
+        dados = {campo: valores.get(campo, "").strip() for campo in DADOS_OFICIO}
         oficio.validar_data(dados["data"])
         pasta = self._config.dados.get("pasta") or self.escolher_pasta()
         if not pasta:

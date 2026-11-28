@@ -7,6 +7,7 @@ dist/
 # Páginas, PDFs e saídas reais do eproc têm dados pessoais
 dados-reais/
 *.pdf
+!/repetitivo/recursos/guia-modelos.pdf
 !/simulador/decisao-10-00004560020268270000.pdf
 !/simulador/decisao-10-00007890020268270000.pdf
 *.mhtml

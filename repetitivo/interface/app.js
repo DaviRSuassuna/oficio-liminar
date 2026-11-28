@@ -4,7 +4,8 @@ const $ = id => document.getElementById(id);
 const cabecalho = ["numero_oficio", "sgd", "data"];
 const estado = {
   modelos: [], modelo: null, abas: [], aba: null, pdf: null, origem: "chrome",
-  rotulos: {}, valores: {}, previa: [], campo: null, ocupado: false, atualizando: false
+  rotulos: {}, valores: {}, previa: [], usados: [], nomeados: false,
+  campo: null, ocupado: false, atualizando: false
 };
 const vazio = valor => !valor || ["", "PREENCHER"].includes(valor.trim());
 const arquivo = caminho => caminho.split(/[\\/]/).pop();
@@ -218,25 +219,41 @@ function atualizarSelecao() {
   $("ler").disabled = !estado.modelo || !pronto || estado.ocupado;
 }
 
-const camposProcesso = () => Object.keys(estado.rotulos).filter(campo => !cabecalho.includes(campo));
-const pendencias = () => Object.keys(estado.rotulos).filter(campo => vazio(estado.valores[campo]));
+const camposProcesso = () => estado.usados.filter(campo => !cabecalho.includes(campo));
+const pendencias = () => estado.usados.filter(campo => vazio(estado.valores[campo]));
 
 function tipoDocumento() {
-  return (estado.valores.documento || "").replace(/\D/g, "").length === 14 ? "CNPJ" : "CPF";
+  const tamanho = (estado.valores.documento || "").replace(/\D/g, "").length;
+  if (tamanho === 14) return "CNPJ";
+  return tamanho === 11 || !estado.nomeados ? "CPF" : "";
+}
+
+function valorPrevia(campo) {
+  const data = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(estado.valores.data?.trim());
+  const ano = data?.[3];
+  const valor = estado.valores[campo];
+  if (campo === "tipo_documento") return tipoDocumento();
+  if (campo === "ano") return ano;
+  if (estado.nomeados && campo === "sgd") {
+    return ano && !vazio(valor) ? ano + "/09069/" + valor.trim() : "";
+  }
+  if (estado.nomeados && campo === "data") {
+    const meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho",
+      "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+    const mes = data && meses[Number(data[2]) - 1];
+    return mes ? Number(data[1]) + " de " + mes + " de " + ano : "";
+  }
+  return valor;
 }
 
 function atualizarPrevia() {
   for (const trecho of $("papel").querySelectorAll("[data-campo]")) {
     const campo = trecho.dataset.campo;
-    if (campo === "tipo_documento") {
-      trecho.textContent = tipoDocumento();
+    const valor = valorPrevia(campo);
+    if (!estado.nomeados && ["tipo_documento", "ano"].includes(campo)) {
+      trecho.textContent = valor || "…";
       continue;
     }
-    if (campo === "ano") {
-      trecho.textContent = /^\d{2}\/\d{2}\/(\d{4})$/.exec(estado.valores.data?.trim())?.[1] || "…";
-      continue;
-    }
-    const valor = estado.valores[campo];
     trecho.textContent = vazio(valor) ? "⚠ pendente" : valor;
     if (campo === "dispositivo" && !vazio(valor)) {
       const blocos = [];
@@ -254,8 +271,9 @@ function atualizarPrevia() {
       trecho.textContent = blocos.join("\n\n");
     }
     trecho.classList.toggle("pendente", vazio(valor));
-    trecho.classList.toggle("ativo", campo === estado.campo);
-    trecho.setAttribute("aria-pressed", campo === estado.campo);
+    const ativo = trecho.dataset.editar === estado.campo;
+    trecho.classList.toggle("ativo", ativo);
+    if (trecho.dataset.editar) trecho.setAttribute("aria-pressed", ativo);
   }
 }
 
@@ -264,11 +282,15 @@ function montarPrevia() {
     const bloco = elemento("p");
     bloco.style.textAlign = paragrafo.alinhamento;
     for (const trecho of paragrafo.trechos) {
-      const clicavel = trecho.campo && !["tipo_documento", "ano"].includes(trecho.campo);
-      const no = clicavel ? botao("", () => selecionarCampo(trecho.campo, true), "trecho") :
+      const derivado = { tipo_documento: "documento", ano: "data" }[trecho.campo];
+      const editar = derivado ? (estado.nomeados ? derivado : null) : trecho.campo;
+      const no = editar ? botao("", () => selecionarCampo(editar, true), "trecho") :
         elemento("span", "", trecho.texto);
       if (trecho.campo) no.dataset.campo = trecho.campo;
-      if (clicavel) no.title = estado.rotulos[trecho.campo];
+      if (editar) {
+        no.dataset.editar = editar;
+        no.title = estado.rotulos[editar];
+      }
       if (trecho.negrito) no.style.fontWeight = "bold";
       if (trecho.italico) no.style.fontStyle = "italic";
       bloco.append(no);
@@ -310,7 +332,8 @@ function montarCampos() {
     const linha = elemento("div", "linha-campo");
     linha.dataset.campo = campo;
     const escolher = botao("", () => selecionarCampo(campo, true));
-    const rotulo = campo === "documento" ? tipoDocumento() : estado.rotulos[campo];
+    const rotulo = estado.nomeados ? estado.rotulos[campo] :
+      campo === "documento" ? tipoDocumento() : estado.rotulos[campo];
     escolher.append(elemento("span", "ponto"), elemento("span", "rotulo", rotulo), elemento("span", "valor"));
     linha.append(escolher, botaoCopiar(campo));
     return linha;
@@ -323,7 +346,7 @@ function atualizarCampos() {
     const campo = linha.dataset.campo;
     const valor = estado.valores[campo];
     const pendente = vazio(valor);
-    if (campo === "documento") linha.querySelector(".rotulo").textContent = tipoDocumento();
+    if (!estado.nomeados && campo === "documento") linha.querySelector(".rotulo").textContent = tipoDocumento();
     linha.querySelector(".ponto").classList.toggle("pendente", pendente);
     const exibido = linha.querySelector(".valor");
     exibido.textContent = pendente ? "pendente" : valor;
@@ -341,7 +364,8 @@ function atualizarEditor() {
   $("editor").hidden = !campo;
   if (!campo) return;
   const pendente = faltantes.includes(campo);
-  $("rotulo-editor").textContent = campo === "documento" ? tipoDocumento() : estado.rotulos[campo];
+  $("rotulo-editor").textContent = !estado.nomeados && campo === "documento" ?
+    tipoDocumento() : estado.rotulos[campo];
   $("explicacao-editor").textContent = pendente ? "Preencha este campo manualmente." : "Confira ou edite o valor.";
   $("explicacao-editor").classList.toggle("pendente", pendente);
   $("posicao").textContent = pendente ? (faltantes.indexOf(campo) + 1) + " de " + faltantes.length : "";
@@ -395,7 +419,8 @@ async function ler(releitura) {
   const rotulo = controle.textContent;
   controle.textContent = "Lendo processo…";
   try {
-    const atuais = releitura ? Object.fromEntries(camposProcesso().map(campo => [campo, estado.valores[campo] || ""])) : null;
+    const atuais = releitura ? Object.fromEntries(Object.keys(estado.rotulos)
+      .filter(campo => !cabecalho.includes(campo)).map(campo => [campo, estado.valores[campo] || ""])) : null;
     const resultado = await api().ler(estado.origem, estado.aba?.id || null, atuais);
     if (releitura) {
       for (const [campo, valor] of Object.entries(resultado.valores)) {
@@ -405,13 +430,19 @@ async function ler(releitura) {
         $("nome-arquivo").value = "Oficio - " + resultado.valores.autos;
       }
     } else {
-      estado.previa = await api().previa(estado.modelo.caminho);
+      const previa = await api().previa(estado.modelo.caminho);
+      estado.previa = previa.paragrafos;
+      estado.usados = previa.campos;
+      estado.nomeados = previa.nomeados;
       estado.valores = { ...resultado.sugestoes, ...resultado.valores };
       estado.campo = null;
       for (const campo of cabecalho) {
+        $(campo).closest("label").hidden = !estado.usados.includes(campo);
         $(campo).value = estado.valores[campo];
         $(campo).classList.toggle("pendente", vazio(estado.valores[campo]));
       }
+      const temDadosOficio = cabecalho.some(campo => estado.usados.includes(campo));
+      $("titulo-dados-oficio").hidden = $("dados-oficio").hidden = !temDadosOficio;
       $("nome-arquivo").value = "Oficio - " + (estado.valores.autos || "PREENCHER");
       montarPrevia();
       montarCampos();
@@ -425,7 +456,8 @@ async function ler(releitura) {
         $("nome-arquivo").focus();
       }
     }
-    const novos = Object.keys(resultado.valores).map(campo => estado.rotulos[campo]);
+    const novos = Object.keys(resultado.valores).filter(campo => estado.usados.includes(campo))
+      .map(campo => estado.rotulos[campo]);
     status(novos.length ? "Campos lidos: " + novos.join(", ") + "." : "Nenhum campo novo preenchido.");
   } catch (erro) {
     status(erro.message || "Não foi possível ler o processo.", true);
@@ -481,7 +513,7 @@ for (const campo of cabecalho) {
 $("gerar").onclick = () => executar(async () => {
   $("inicio").disabled = $("reler").disabled = true;
   try {
-    const valores = Object.fromEntries(Object.keys(estado.rotulos).map(campo => [campo, estado.valores[campo] || ""]));
+    const valores = Object.fromEntries(estado.usados.map(campo => [campo, estado.valores[campo] || ""]));
     const resultado = await api().gerar(estado.modelo.caminho, valores, $("nome-arquivo").value);
     if (!resultado) return;
     Object.assign(estado.modelo, resultado.modelo);
@@ -497,6 +529,8 @@ ligarAcao("abrir-pasta", () => api().abrir_pasta());
 ligarAcao("abrir-pasta-gerado", () => api().abrir_pasta());
 ligarAcao("abrir-oficio", () => api().abrir_oficio());
 ligarAcao("atalhos-programa", () => api().criar_atalhos_programa(), true);
+ligarAcao("guia-modelos", () => api().abrir_guia_modelos(), true);
+ligarAcao("modelo-exemplo", () => api().salvar_modelo_exemplo(), true);
 
 async function escolherPasta() {
   const pasta = await api().escolher_pasta();

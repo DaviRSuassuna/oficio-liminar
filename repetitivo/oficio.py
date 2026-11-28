@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 
 from docx import Document
+from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
@@ -22,6 +23,10 @@ CAMPOS = {
     "uc": "Unidade consumidora",
 }
 MARCADOR = "PREENCHER"
+DADOS_OFICIO = {"numero_oficio": "Nº do ofício", "sgd": "Nº SGD", "data": "Data"}
+CAMPOS_NOMEADOS = (*CAMPOS, "tipo_documento", *DADOS_OFICIO, "ano")
+MARCADORES_NOMEADOS = {f"{{{{{campo.upper()}}}}}": campo for campo in CAMPOS_NOMEADOS}
+PADRAO_MARCADOR = re.compile(r"\{\{([^{}]*)\}\}")
 MESES = (
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
     "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
@@ -57,9 +62,9 @@ def validar_data(data):
     raise ValueError("Informe uma data válida no formato dd/mm/aaaa.")
 
 
-def substituir_trechos(trechos, inicio, fim, valor):
+def substituir_trechos(trechos, inicio, fim, valor, *, manter_extensao=True):
     posicao = 0
-    mesma_extensao = len(valor) == fim - inicio
+    mesma_extensao = manter_extensao and len(valor) == fim - inicio
     for trecho in trechos:
         texto = trecho.text
         limite = posicao + len(texto)
@@ -73,7 +78,8 @@ def substituir_trechos(trechos, inicio, fim, valor):
         posicao = limite
 
 
-def preencher_cabecalho(documento, numero_oficio, sgd, data, *, data_previa="", ano_previa=""):
+def preencher_cabecalho(documento, numero_oficio, sgd, data, *, data_previa="", ano_previa="",
+                        sgd_completo=""):
     ano = f"{data.year:04d}" if data else ano_previa
     for elemento in documento.element.body.xpath(".//w:p"):
         trechos = [Run(trecho, documento) for trecho in elemento.xpath("./w:r")]
@@ -82,8 +88,8 @@ def preencher_cabecalho(documento, numero_oficio, sgd, data, *, data_previa="", 
             padrao = r"OFÍCIO Nº\s+(?P<numero>xx)/(?P<ano>[0-9]{4})-GAB/PGE"
             valores = [("ano", ano), ("numero", numero_oficio)]
         elif texto.lstrip().startswith("SGD Nº"):
-            padrao = r"SGD Nº\s+(?P<ano>[0-9]{4})/09069/(?P<numero>xx)"
-            valores = [("numero", sgd), ("ano", ano)]
+            padrao = r"SGD Nº\s+(?P<completo>(?P<ano>[0-9]{4})/09069/(?P<numero>xx))"
+            valores = [("completo", sgd_completo)] if sgd_completo else [("numero", sgd), ("ano", ano)]
         elif (data or data_previa) and "Palmas," in texto:
             padrao = rf"Palmas,\s+(?P<data>[0-9]{{1,2}} de (?:{'|'.join(MESES)}) de [0-9]{{4}})"
             valores = [("data", data_previa or f"{data.day} de {MESES[data.month - 1]} de {ano}")]
@@ -111,20 +117,35 @@ def paragrafos_dispositivo(valor):
 def preencher_marcador(documento, trecho, partes):
     paragrafo = Paragraph(trecho._r.getparent(), documento)
     trechos = [Run(elemento, paragrafo) for elemento in paragrafo._p.xpath(".//w:r")]
-    indice = next(i for i, atual in enumerate(trechos) if atual._r is trecho._r)
-    inicio = trecho.text.index(MARCADOR)
-    fim = inicio + len(MARCADOR)
-    sufixo = trecho.text[fim:] + "".join(atual.text for atual in trechos[indice + 1:])
+    inicio = 0
+    for atual in trechos:
+        if atual._r is trecho._r:
+            break
+        inicio += len(atual.text)
+    inicio += trecho.text.index(MARCADOR)
+    preencher_span(paragrafo, trechos, inicio, inicio + len(MARCADOR), partes)
+
+
+def preencher_span(paragrafo, trechos, inicio, fim, partes):
+    sufixo = "".join(trecho.text for trecho in trechos)[fim:]
     if partes[-1].rstrip().endswith("."):
         ponto = re.match(r"[ \t]*\.(?!\.)", sufixo)
         if ponto:
-            substituir_trechos(trechos[indice:], fim, fim + ponto.end(), "")
+            substituir_trechos(trechos, fim, fim + ponto.end(), "")
     if len(partes) == 1:
-        trecho.text = trecho.text.replace(MARCADOR, partes[0])
+        substituir_trechos(trechos, inicio, fim, partes[0], manter_extensao=False)
         return
 
-    restante = trecho.text[fim:]
-    trecho.text = trecho.text[:inicio] + partes[0]
+    posicao = 0
+    for trecho in trechos:
+        limite = posicao + len(trecho.text)
+        if posicao <= inicio < limite:
+            corte = inicio - posicao + len(partes[0])
+            break
+        posicao = limite
+    substituir_trechos(trechos, inicio, fim, partes[0], manter_extensao=False)
+    restante = trecho.text[corte:]
+    trecho.text = trecho.text[:corte]
     ultimo = paragrafo
     for parte in partes[1:]:
         novo = paragrafo.insert_paragraph_before()
@@ -136,8 +157,19 @@ def preencher_marcador(documento, trecho, partes):
         ultimo._p.addnext(novo._p)
         ultimo = novo
     run.text += restante
-    for elemento in list(trecho._r.itersiblings()):
-        ultimo._p.append(elemento)
+    origem = trecho._r
+    sufixo_xml = []
+    while origem.getparent() is not paragrafo._p:
+        pai = origem.getparent()
+        copia = deepcopy(pai)
+        for filho in list(copia):
+            copia.remove(filho)
+        copia.extend(sufixo_xml)
+        copia.extend(list(origem.itersiblings()))
+        sufixo_xml = [copia]
+        origem = pai
+    ultimo._p.extend(sufixo_xml)
+    ultimo._p.extend(list(origem.itersiblings()))
 
 
 def localizar_marcadores(documento):
@@ -156,30 +188,84 @@ def localizar_marcadores(documento):
     return marcadores
 
 
-def validar_modelo(modelo):
-    localizar_marcadores(Document(modelo))
+def paragrafos_modelo(documento):
+    relacoes = documento.part.rels.values()
+    for tipo in (RELATIONSHIP_TYPE.HEADER, None, RELATIONSHIP_TYPE.FOOTER):
+        elementos = [rel.target_part.element for rel in relacoes if rel.reltype == tipo] if tipo else [
+            documento.element.body
+        ]
+        for elemento in elementos:
+            for paragrafo in elemento.xpath(".//w:p"):
+                yield Paragraph(paragrafo, documento)
 
 
-def previa(modelo):
-    documento = Document(modelo)
-    marcadores = localizar_marcadores(documento)
-    preencher_cabecalho(
-        documento, "{{numero_oficio}}", "{{sgd}}", None, data_previa="{{data}}", ano_previa="{{ano}}"
-    )
+def trechos_paragrafo(paragrafo):
+    return [
+        Run(elemento, paragrafo) for elemento in paragrafo._p.xpath(".//w:r")
+        if next(elemento.iterancestors(paragrafo._p.tag)) is paragrafo._p
+    ]
+
+
+def marcadores_nomeados(documento):
+    encontrados = []
+    tem_legado = False
+    for paragrafo in paragrafos_modelo(documento):
+        trechos = trechos_paragrafo(paragrafo)
+        texto = "".join(trecho.text for trecho in trechos)
+        marcadores = list(PADRAO_MARCADOR.finditer(texto))
+        if marcadores:
+            encontrados.append((paragrafo, trechos, marcadores))
+        if MARCADOR in PADRAO_MARCADOR.sub("", texto):
+            tem_legado = True
+    for _, _, marcadores in encontrados:
+        for marcador in marcadores:
+            if marcador[0] not in MARCADORES_NOMEADOS:
+                validos = ", ".join(MARCADORES_NOMEADOS)
+                raise ValueError(f"Marcador desconhecido: {marcador[0]}. Use: {validos}.")
+    if encontrados and tem_legado:
+        raise ValueError("O modelo mistura marcadores com nome e PREENCHER. Use apenas um modo.")
+    return encontrados
+
+
+def trocar_marcadores_legados(marcadores, nomear):
     for campo, (trecho, anterior) in zip(CAMPOS, marcadores):
         if campo == "documento" and anterior is not None:
-            anterior.text = re.sub(r"\bCPF\b", "{{tipo_documento}}", anterior.text)
-        trecho.text = trecho.text.replace(MARCADOR, "{{" + campo + "}}")
+            anterior.text = re.sub(r"\bCPF\b", nomear("tipo_documento"), anterior.text)
+        trecho.text = trecho.text.replace(MARCADOR, nomear(campo))
+
+
+def validar_modelo(modelo):
+    documento = Document(modelo)
+    if not marcadores_nomeados(documento):
+        localizar_marcadores(documento)
+
+
+def previa(modelo, *, detalhes=False):
+    documento = Document(modelo)
+    nomeados = marcadores_nomeados(documento)
+    if nomeados:
+        for _, trechos, marcadores in nomeados:
+            for marcador in reversed(marcadores):
+                substituir_trechos(trechos, *marcador.span(), marcador[0].lower(), manter_extensao=False)
+        origem = paragrafos_modelo(documento)
+    else:
+        marcadores = localizar_marcadores(documento)
+        preencher_cabecalho(
+            documento, "{{numero_oficio}}", "{{sgd}}", None, data_previa="{{data}}", ano_previa="{{ano}}"
+        )
+        trocar_marcadores_legados(marcadores, lambda campo: "{{" + campo + "}}")
+        origem = (Paragraph(elemento, documento) for elemento in documento.element.body.xpath(".//w:p"))
 
     paragrafos = []
-    for elemento in documento.element.body.xpath(".//w:p"):
-        paragrafo = Paragraph(elemento, documento)
+    for paragrafo in origem:
         alinhamento = paragrafo.alignment
         if alinhamento is None:
             alinhamento = paragrafo.style.paragraph_format.alignment
         trechos = []
-        for elemento_run in elemento.xpath(".//w:r"):
-            run = Run(elemento_run, paragrafo)
+        runs = trechos_paragrafo(paragrafo) if nomeados else [
+            Run(elemento, paragrafo) for elemento in paragrafo._p.xpath(".//w:r")
+        ]
+        for run in runs:
             for indice, texto in enumerate(re.split(r"\{\{([a-z_]+)\}\}", run.text)):
                 if texto:
                     trechos.append({
@@ -191,20 +277,59 @@ def previa(modelo):
             "alinhamento": {1: "center", 2: "right", 3: "justify"}.get(alinhamento, "left"),
             "trechos": trechos,
         })
-    return paragrafos
+    if not detalhes:
+        return paragrafos
+    usados = set(CAMPOS) | set(DADOS_OFICIO)
+    if nomeados:
+        usados = {
+            trecho["campo"] for paragrafo in paragrafos for trecho in paragrafo["trechos"]
+            if "campo" in trecho
+        }
+        if "tipo_documento" in usados:
+            usados.add("documento")
+        if usados & {"ano", "sgd"}:
+            usados.add("data")
+    return {
+        "paragrafos": paragrafos,
+        "nomeados": bool(nomeados),
+        "campos": [campo for campo in (*DADOS_OFICIO, *CAMPOS) if campo in usados],
+    }
+
+
+def preencher_nomeados(nomeados, campos, numero_oficio, sgd, data):
+    ano = f"{data.year:04d}" if data else ""
+    sgd = sgd.strip()
+    valores = campos | {
+        "numero_oficio": numero_oficio,
+        "sgd": f"{ano}/09069/{sgd}" if ano and sgd and sgd != MARCADOR else "",
+        "ano": ano,
+        "data": f"{data.day} de {MESES[data.month - 1]} de {ano}" if data else "",
+        "tipo_documento": tipo_documento(campos.get("documento")),
+    }
+    for paragrafo, trechos, marcadores in nomeados:
+        for marcador in reversed(marcadores):
+            campo = MARCADORES_NOMEADOS[marcador[0]]
+            valor = (valores.get(campo) or "").strip() or MARCADOR
+            partes = paragrafos_dispositivo(valor) if campo == "dispositivo" else [valor]
+            preencher_span(paragrafo, trechos, *marcador.span(), partes or [MARCADOR])
+            trechos = trechos_paragrafo(paragrafo)
 
 
 def preencher(modelo, campos, destino, numero_oficio="", sgd="", data="", *, sobrescrever=False):
     data = validar_data(data)
     documento = Document(modelo)
-    marcadores = localizar_marcadores(documento)
-    preencher_cabecalho(documento, numero_oficio, sgd, data)
-    for campo, (trecho, anterior) in zip(CAMPOS, marcadores):
-        valor = campos.get(campo) or MARCADOR
-        if campo == "documento" and tipo_documento(valor) == "CNPJ" and anterior is not None:
-            anterior.text = re.sub(r"\bCPF\b", "CNPJ", anterior.text)
-        partes = paragrafos_dispositivo(valor) if campo == "dispositivo" else [valor]
-        preencher_marcador(documento, trecho, partes or [MARCADOR])
+    nomeados = marcadores_nomeados(documento)
+    if nomeados:
+        preencher_nomeados(nomeados, campos, numero_oficio, sgd, data)
+    else:
+        marcadores = localizar_marcadores(documento)
+        preencher_cabecalho(documento, numero_oficio, sgd, data)
+        for campo, (trecho, anterior) in zip(CAMPOS, marcadores):
+            valor = campos.get(campo) or MARCADOR
+            if campo == "documento" and tipo_documento(valor) == "CNPJ" and anterior is not None:
+                anterior.text = re.sub(r"\bCPF\b", "CNPJ", anterior.text)
+            partes = paragrafos_dispositivo(valor) if campo == "dispositivo" else [valor]
+            preencher_marcador(documento, trecho, partes or [MARCADOR])
 
     if Path(modelo).resolve() == Path(destino).resolve():
         raise ValueError("Escolha um destino diferente do arquivo modelo.")
