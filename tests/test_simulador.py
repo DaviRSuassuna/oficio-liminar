@@ -8,6 +8,7 @@ from urllib.request import urlopen
 import pytest
 from docx import Document
 
+from repetitivo.app import API, Configuracao
 from repetitivo.atalho import comando_atalho_programa, localizar_chrome
 from repetitivo import eproc
 from repetitivo.eproc import conectar_chrome, ler_processo, listar_abas
@@ -82,7 +83,7 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
         assert [aba.eh_processo for aba in abas] == [True, True, False]
         assert abas[-1].numero is None
         assert abas[-1].rotulo.endswith(f" ({HOST})")
-        with pytest.raises(RuntimeError, match="não é uma página de detalhes de processo"):
+        with pytest.raises(RuntimeError, match="não é página de processo"):
             ler_processo(host=HOST, aba=abas[-1].id)
         assert listar_abas(HOST) == abas
         abas = abas[:2]
@@ -111,9 +112,27 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
             pdf = abertura.value
             pdf.wait_for_load_state("domcontentloaded")
         aba_pdf, = [aba for aba in listar_abas(HOST) if aba.eh_pdf]
+        with conectar_chrome() as navegador:
+            contexto = navegador.contexts[0]
+            base = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+            for endereco in (
+                url.replace("processo_selecionar", "acessar_documento") + "&evento=10",
+                base + "/sgd/",
+            ):
+                contexto.new_page().goto(endereco, wait_until="domcontentloaded")
+        abas_lidas = listar_abas(HOST)
+        decisao_html, = [aba for aba in abas_lidas if aba.eh_decisao]
+        sgd, = [aba for aba in abas_lidas if aba.eh_sgd]
+        api = API(Configuracao(None), simulador=True)
+        juntos = api.ler("chrome", [por_numero["0000456-00.2026.8.27.0000"], decisao_html.id, sgd.id])
+        assert juntos["valores"]["classe"] == "Procedimento Comum Cível"
+        assert juntos["valores"]["numero_oficio"] == "00123"
+        assert juntos["valores"]["sgd"] == "000045"
+        with pytest.raises(ValueError, match="processos diferentes"):
+            api.ler("chrome", [por_numero["0000789-00.2026.8.27.0000"], decisao_html.id])
         assert aba_pdf.rotulo.startswith("[PDF] ")
         campos_pdf = extrair_campos(*ler_processo(host=HOST, aba=aba_pdf.id))
-        for chave in ("autos", "autor", "juizo", "comarca", "uc", "evento"):
+        for chave in ("autos", "autor", "juizo", "classe", "uc", "evento"):
             assert campos_pdf[chave] == campos[chave]
         assert campos_pdf["dispositivo"].startswith("Ante o exposto")
         assert campos_pdf["dispositivo"].endswith("Intimem-se. Cumpra-se.")
@@ -123,8 +142,8 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
     assert "000.000.010-00" in campos["dispositivo"]
     assert "data certificada" not in campos["dispositivo"]
     assert campos == {
-        "juizo": "Juízo da 2ª Vara da Fazenda Pública",
-        "comarca": "Comarca de Vila Inventada",
+        "juizo": "Juízo da 2ª Vara da Fazenda Pública de Vila Inventada",
+        "classe": "Procedimento Comum Cível",
         "autos": "0000456-00.2026.8.27.0000",
         "chave": "TESTE202610",
         "autor": "MARINA CENÁRIO FICTÍCIO",

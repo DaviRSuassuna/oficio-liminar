@@ -8,11 +8,13 @@ from playwright.sync_api import Error, sync_playwright
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
-from .extracao import classificar_texto_pdf, identificar_autos
+from .extracao import classificar_texto_pdf, extrair_sgd, identificar_autos
 
 
 CDP_URL = "http://127.0.0.1:9222"
 E_PROC_HOST = "eproc1.tjto.jus.br"
+SGD_HOST = "sgd.to.gov.br"
+PASTA_EPROC = "/eprocV2_prod_1grau/"
 VISUALIZADOR_PDF = "mhjfbmdgcfjbbpaeojofohoefgiehjai"
 SELETORES_CHAVE = (
     "a[title*='chave' i], button[title*='chave' i], img[title*='chave' i], "
@@ -21,7 +23,7 @@ SELETORES_CHAVE = (
 )
 
 
-ABA_SEM_PROCESSO = "A aba selecionada não é uma página de detalhes de processo."
+ABA_SEM_PROCESSO = "A aba selecionada não é página de processo, decisão do eproc nem SGD."
 SEM_ABAS = "Abra os detalhes do processo em uma aba do eproc TJTO de 1º grau."
 
 
@@ -33,6 +35,8 @@ class AbaProcesso:
     dominio: str
     eh_processo: bool
     eh_pdf: bool = False
+    eh_decisao: bool = False
+    eh_sgd: bool = False
 
     @property
     def rotulo(self):
@@ -40,6 +44,10 @@ class AbaProcesso:
             return f"[PDF] {self.titulo} ({self.dominio})"
         if self.eh_processo:
             return f"{self.numero or 'Número indisponível'} - {self.titulo}"
+        if self.eh_decisao:
+            return f"[Decisão] {self.titulo}"
+        if self.eh_sgd:
+            return f"[SGD] {self.titulo}"
         return f"{self.titulo} ({self.dominio})"
 
 
@@ -47,15 +55,31 @@ def paginas_de_processo(paginas, host):
     outras = []
     for pagina in reversed(paginas):
         url = urlsplit(pagina.url)
-        if url.hostname != host or not url.path.startswith("/eprocV2_prod_1grau/"):
+        if url.hostname != host or not url.path.startswith(PASTA_EPROC):
             continue
         if "processo_selecionar" in url.query:
             yield pagina
-        else:
+        elif "acessar_documento" not in url.query:
             outras.append(pagina)
     for pagina in outras:
         if pagina.get_by_text("Órgão Julgador", exact=False).count():
             yield pagina
+
+
+def eh_decisao(pagina, host):
+    # Documento do eproc aberto em HTML, como "Evento 10 - DECDESPA1".
+    url = urlsplit(pagina.url)
+    return (url.hostname == host and url.path.startswith(PASTA_EPROC)
+            and "acessar_documento" in url.query)
+
+
+def eh_sgd(pagina, host):
+    url = urlsplit(pagina.url)
+    nome = url.hostname or ""
+    if nome == SGD_HOST or nome.endswith("." + SGD_HOST):
+        return True
+    # No simulador, o SGD fictício fica no mesmo servidor, em /sgd.
+    return host != E_PROC_HOST and nome == host and url.path.startswith("/sgd")
 
 
 def selecionar_aba(paginas, host=E_PROC_HOST):
@@ -153,8 +177,11 @@ def listar_abas(host=E_PROC_HOST):
             processos = list(paginas_de_processo(
                 [pagina for pagina in paginas if pagina not in pdfs], host
             ))
+            decisoes = [p for p in paginas if p not in pdfs and eh_decisao(p, host)]
+            sgds = [p for p in paginas if eh_sgd(p, host)]
+            uteis = processos + decisoes + [p for p in paginas if p in pdfs] + sgds
             abas = []
-            for pagina in processos + [p for p in paginas if p not in processos]:
+            for pagina in uteis + [p for p in paginas if p not in uteis]:
                 eh_processo = pagina in processos
                 url = urlsplit(pagina.url)
                 abas.append(AbaProcesso(
@@ -164,6 +191,8 @@ def listar_abas(host=E_PROC_HOST):
                     url.hostname or url.scheme or "sem domínio",
                     eh_processo,
                     pagina in pdfs,
+                    pagina in decisoes,
+                    pagina in sgds,
                 ))
             return abas
         except Error:
@@ -187,8 +216,24 @@ def revelar_chave(pagina):
 def dados_do_processo(pagina):
     return pagina.evaluate(r"""() => {
         const texto = (el) => el?.innerText.trim() || null;
-        const autos = texto(document.querySelector('#txtNumProcesso, [id*="NumProcesso"]'));
-        const orgao = texto(document.querySelector('#txtOrgaoJulgador, [id*="OrgaoJulgador"]'));
+        // O eproc usa lblX para o rótulo e txtX para o valor. Um seletor [id*="X"]
+        // pega o rótulo primeiro, por isso o txt vem antes e o lbl fica de fora.
+        const campo = (nome, rotulo) => {
+            const el = document.getElementById('txt' + nome) ||
+                [...document.querySelectorAll(`[id*="${nome}"]`)]
+                    .find(el => !/^lbl/i.test(el.id) && texto(el) && !rotulo.test(texto(el)));
+            if (texto(el)) return texto(el);
+            for (const r of document.querySelectorAll('label, dt, th, td, span, b')) {
+                if (rotulo.test(texto(r) || '')) {
+                    const valor = r.nextElementSibling;
+                    if (valor && texto(valor)) return texto(valor);
+                }
+            }
+            return null;
+        };
+        const autos = campo('NumProcesso', /^N(º|o)?\.?\s*do\s+processo\s*:?$/i);
+        const orgao = campo('OrgaoJulgador', /^Órgão\s+Julgador\s*:?$/i);
+        const classe = campo('Classe', /^Classe(\s+da\s+a[cç][aã]o)?\s*:?$/i);
         let autorBloco = null;
         for (const tabela of document.querySelectorAll('table')) {
             const cabecalhos = [...tabela.querySelectorAll('th')];
@@ -203,8 +248,50 @@ def dados_do_processo(pagina):
             }
             if (autorBloco) break;
         }
-        return { autos, orgao, autorBloco };
+        return { autos, orgao, classe, autorBloco };
     }""")
+
+
+def texto_da_aba(pagina):
+    # O documento pode vir dentro de um iframe; junta o texto de todos os quadros.
+    textos = []
+    for quadro in pagina.frames:
+        try:
+            textos.append(quadro.locator("body").inner_text(timeout=5000))
+        except Error:
+            continue
+    return "\n".join(texto for texto in textos if texto.strip())
+
+
+def ler_decisao(pagina):
+    texto = texto_da_aba(pagina)
+    if not texto.strip():
+        raise RuntimeError("A aba da decisão está vazia. Espere carregar e tente de novo.")
+    return classificar_texto_pdf(texto, pagina.title())
+
+
+def ler_sgd(pagina):
+    # Os números do SGD ficam em campos de formulário, que não aparecem no innerText.
+    campos = pagina.evaluate(r"""() => {
+        const limpar = valor => (valor || '').replace(/\s+/g, ' ').trim();
+        const rotulo = campo => {
+            if (campo.id) {
+                const ligado = document.querySelector(`label[for="${CSS.escape(campo.id)}"]`);
+                if (ligado) return limpar(ligado.innerText);
+            }
+            let bloco = campo.parentElement;
+            for (let nivel = 0; bloco && nivel < 4; nivel++, bloco = bloco.parentElement) {
+                const encontrado = bloco.querySelector('label');
+                if (encontrado) return limpar(encontrado.innerText);
+            }
+            return limpar(campo.getAttribute('aria-label') || campo.placeholder || campo.name);
+        };
+        return [...document.querySelectorAll('input, textarea, select')].map(campo => ({
+            rotulo: rotulo(campo),
+            valor: limpar(campo.tagName === 'SELECT' ? campo.selectedOptions[0]?.text : campo.value),
+        })).filter(campo => campo.valor);
+    }""")
+    return extrair_sgd(campos, texto_da_aba(pagina))
 
 
 @contextmanager
@@ -235,6 +322,10 @@ def ler_processo(host=E_PROC_HOST, aba=None):
                 url_pdf = url_do_pdf(pagina)
                 if url_pdf:
                     return ler_pdf(pagina, url_pdf)
+                if eh_decisao(pagina, host):
+                    return ler_decisao(pagina)
+                if eh_sgd(pagina, host):
+                    return "", ler_sgd(pagina), "", None
                 if next(paginas_de_processo([pagina], host), None) is None:
                     raise RuntimeError(ABA_SEM_PROCESSO)
             revelar_chave(pagina)
@@ -265,4 +356,3 @@ def ler_processo(host=E_PROC_HOST, aba=None):
             return texto_pagina, dados_dom, texto_decisao, evento
         except Error:
             raise RuntimeError("Não foi possível ler o processo ou abrir a decisão no eproc.") from None
-

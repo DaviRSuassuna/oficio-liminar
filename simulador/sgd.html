@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>SGD 2.0</title>
+<style>
+  body { font: 13px Arial, sans-serif; background: #eef1f5; margin: 0; color: #36424e; }
+  header { background: #fff; padding: 12px 24px; border-bottom: 1px solid #d5dbe2; }
+  main { padding: 16px 24px; }
+  h1 { font-size: 18px; font-weight: normal; margin: 0 0 4px; }
+  .trilha { color: #5a7fa6; margin-bottom: 16px; }
+  form { display: grid; grid-template-columns: 2fr 1fr; gap: 12px 24px; background: #fff; padding: 16px; border: 1px solid #d5dbe2; }
+  label { display: block; font-size: 11px; text-transform: uppercase; margin-bottom: 4px; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: 6px; border: 1px solid #c8d0d9; }
+  input[readonly] { background: #f3f5f8; }
+</style>
+</head>
+<body>
+<header><input aria-label="Busca rápida" placeholder="Busca rápida. Ex.:(2021/12345/123)"></header>
+<main>
+  <h1>Incluir Documentos</h1>
+  <div class="trilha">Início › Documentos › Cadastro de Documento</div>
+  <!-- Dados fictícios. A posição do nº SGD na tela real ainda precisa ser confirmada. -->
+  <form>
+    <div><label for="assunto">Assunto:*</label><textarea id="assunto" rows="4"></textarea></div>
+    <div>
+      <div><label for="abertura">Data de abertura:*</label><input id="abertura" value="28/11/2026" readonly></div>
+      <div><label for="referencia">Referência:</label><input id="referencia" value="2026/09069/000045" readonly></div>
+      <div><label for="identificacao">Identificação:*</label><input id="identificacao" value="00123/2026/GAB - GERAL" readonly></div>
+    </div>
+    <div><label for="especie">Espécie/tipo documental:*</label><select id="especie"><option>OFÍCIO</option></select></div>
+    <div><label for="classificacao">Classificação arquivística:*</label><select id="classificacao"><option>091 - AÇÕES JUDICIAIS</option></select></div>
+  </form>
+</main>
+</body>
+</html>

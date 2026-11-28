@@ -17,7 +17,7 @@
     <div class="ferramentas">
       <button id="abrir-pasta">Pasta</button>
       <button id="gerenciar">Gerenciar modelos</button>
-      <button id="reler" hidden>⟳ Reler processo</button>
+      <button id="reler" hidden>⟳ Reler abas</button>
       <button id="ler-outro-pdf" hidden>Ler outro PDF</button>
       <details id="config">
         <summary aria-label="Configurações" title="Configurações">⚙</summary>
@@ -48,12 +48,12 @@
         </div>
         <div id="painel-chrome" class="painel">
           <div class="acoes-chrome">
-            <h2>Abas abertas no Chrome</h2>
+            <h2>Abas abertas no Chrome <small>marque uma ou mais</small></h2>
             <button id="abrir-chrome">Abrir Chrome eproc</button>
             <button id="atualizar">⟳ Atualizar</button>
           </div>
           <div id="abas" class="abas"></div>
-          <p id="ajuda-chrome" class="ajuda">Abra o processo no Chrome e clique em Atualizar se a aba não aparecer aqui.</p>
+          <p id="ajuda-chrome" class="ajuda">Marque todas as abas com dados do ofício: processo, decisão e SGD.</p>
         </div>
         <div id="painel-pdf" class="painel" hidden>
           <h2>PDF do processo</h2>
@@ -70,7 +70,7 @@
     <footer class="selecao-rodape">
       <strong>Selecionado</strong>
       <div id="chips-rodape" class="chips"></div>
-      <button id="ler" class="principal" disabled>Ler processo e conferir →</button>
+      <button id="ler" class="principal" disabled>Ler e conferir →</button>
     </footer>
   </main>
 

@@ -104,7 +104,8 @@ main { flex: 1; min-height: 0; }
 .aba:disabled small { color: inherit; }
 .aba .icone { color: var(--azul); width: 22px; text-align: center; }
 .aba:disabled .icone { color: inherit; }
-.aba[aria-pressed="true"]::after { content: "●"; color: var(--azul); margin-left: auto; }
+.aba[aria-pressed="true"]::after { content: "✓"; color: var(--azul); font-weight: 700; margin-left: auto; }
+.acoes-chrome h2 small { font-weight: 400; color: #5b6878; margin-left: 6px; }
 .ajuda { background: var(--cinza); color: var(--secundario); font-size: 13px; text-align: center; border-radius: 8px; padding: 6px 12px; margin-top: 13px; }
 .ajuda-pdf { margin-top: auto; }
 .importar { flex: none; min-height: 170px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; border: 2px solid #c6cdd8; background: #f6f7fa; color: #182130; border-radius: 12px; }

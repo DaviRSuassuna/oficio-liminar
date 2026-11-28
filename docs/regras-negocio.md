@@ -22,7 +22,8 @@ Os áudios da conversa não vieram na exportação.
 ## Dados extraídos
 | # | Campo no ofício | De onde sai | Fonte |
 |---|---|---|---|
-| D1 | Juízo e Comarca | "Órgão Julgador" da página, no formato "Juizo da 1ª Vara ... de <Cidade>". O ofício usa "Juízo da ..." e "Comarca de <Cidade>" | pagina, ref:62-76 |
+| D1 | Juízo | Valor do "Órgão Julgador" da página, inteiro e com a cidade ("Juízo da 1ª Vara ... de <Cidade>"), sem o rótulo. No eproc o valor fica em `#txtOrgaoJulgador`; o rótulo fica em `#lblOrgaoJulgador` e não pode ser lido no lugar do valor | pagina, ref:62-76, Davi 28/11 |
+| D1b | Classe da ação | "Classe da ação" da página (`#txtClasse`) ou, na decisão, a linha "<CLASSE> Nº <autos>". Sai como título ("Procedimento Comum Cível") | pagina, decisao, Davi 28/11 |
 | D2 | Autos | "Nº do processo" da página, formato CNJ `NNNNNNN-DD.AAAA.J.TR.OOOO` | pagina, ref:188-190 |
 | D3 | Chave do processo | Não aparece na página impressa. Precisa clicar no ícone de chave do cabeçalho | pagina, ref:7, ref:253-277 |
 | D4 | Autor e CPF | Coluna AUTOR de "Partes e Representantes", formato `NOME ( doc ) - Pessoa Física` | pagina, ref:154-173 |
@@ -31,13 +32,15 @@ Os áudios da conversa não vieram na exportação.
 | D7 | Dispositivo | Texto da decisão a partir de "III - DISPOSITIVO" | decisao, chat 27/11 09:52 |
 | D8 | Unidade consumidora | Na decisão, "unidade consumidora nº NNN.NNN.NNN-NN" | decisao, chat 27/11 09:52 |
 | D9 | Campo não encontrado fica "PREENCHER", para o JP completar | modelo, ref:313-324 |
+| D10 | A decisão aberta em HTML no Chrome (`acessar_documento`, aba "Evento N - DECDESPA1") é lida como fonte própria: juízo, classe, autos, autor, dispositivo, UC e evento | Davi 28/11 (foto da tela) |
+| D11 | Tela "Incluir Documentos" do SGD (`sgd.to.gov.br`): o campo IDENTIFICAÇÃO ("NNNNN/AAAA/GAB - GERAL") dá o nº do ofício; um número no formato AAAA/NNNNN/N na tela dá o final do SGD. A posição do nº SGD ainda precisa ser confirmada | Davi 28/11 (foto da tela), provisório |
 
 ## Modelo do ofício
 | # | Regra | Fonte |
 |---|---|---|
-| M1 | O modelo Word tem 9 marcadores "PREENCHER", cada um inteiro num trecho de texto: juízo, comarca, autos, chave, autor, CPF, dispositivo, evento, UC | modelo |
+| M1 | O modelo Word tem 9 marcadores "PREENCHER", cada um inteiro num trecho de texto: juízo, classe da ação, autos, chave, autor, CPF, dispositivo, evento, UC | modelo |
 | M2 | O programa preenche o próprio .docx, mantendo cabeçalho, rodapé, brasão e formatação | modelo |
-| M3 | O modelo não tem classe da ação, e diz "CPF" (não "CPF/CNPJ"). O texto do script do JP difere do modelo nesses pontos | modelo, ref:27 |
+| M3 | O modelo diz "CPF" (não "CPF/CNPJ"). A classe da ação ocupa o segundo marcador (ver X13) | modelo, ref:27, Davi 28/11 |
 | M4 | Cabeçalho tem campos manuais: "OFÍCIO Nº xx/2026", "SGD Nº 2026/09069/xx" e a data | modelo |
 
 ## Decisões do Davi
@@ -54,15 +57,15 @@ Os áudios da conversa não vieram na exportação.
 | X10 | Nº do ofício, final do SGD e data são digitados na janela e o programa preenche o cabeçalho (ano vem da data; data por extenso). Substitui a decisão anterior de deixar manual | Davi, 27/11 |
 | X11 | Autor pessoa jurídica: o texto troca "CPF" por "CNPJ" | Davi, 27/11 |
 | X12 | Protótipo transcreve o dispositivo inteiro (até antes de "<Cidade>-TO, data certificada"), editável na janela. Ajustar quando o JP responder | Davi, 27/11 (padrão provisório) |
-| X13 | Classe da ação fica fora do protótipo (o modelo não tem o campo) | Davi, 27/11 (padrão provisório) |
+| X13 | O segundo marcador do modelo, antes lido como comarca, recebe a classe da ação. A comarca deixa de ser campo; a cidade fica dentro do juízo. Substitui a decisão de 27/11 | Davi, 28/11 |
 | X14 | Chave do processo: o protótipo tenta o clique no ícone, como o script do JP. Se falhar, o campo fica "PREENCHER" e editável | Davi, 27/11 (padrão provisório) |
 | X7 | Testes usam os arquivos de `dados-reais/`, nunca versionados | Davi, 26/11 e 27/11 |
+| X15 | Na tela inicial o usuário marca várias abas do Chrome ao mesmo tempo (processo, decisão, PDF, SGD). O programa lê cada uma e junta os campos; o primeiro valor encontrado vale, e o nº do ofício e o nº SGD lidos do SGD substituem a sugestão automática. Abas com autos diferentes são recusadas | Davi, 28/11 |
 
 ## Dúvidas
-Perguntar ao JP: 1, 2 e 7 (provisórios em X12 a X14).
+Perguntar ao JP: 1 e 7 (provisórios em X12 e X14).
 
 1. **Dispositivo:** transcrever o dispositivo inteiro (até "Intimem-se. Cumpra-se.", com custas e citação) ou só a parte da tutela (DEFIRO, abrangência da UC, DETERMINO a suspensão e o prazo à SEFAZ)?
-2. **Classe da ação:** o JP pediu, mas o modelo não tem esse campo. Entra no ofício? Onde?
 5. **Várias decisões:** se o processo tiver mais de um DECDESP, usar o último ou o da liminar?
 6. **Várias UCs:** o modelo diz "unidade(s)". Juntar todas, separadas por vírgula?
 7. **Chave do processo:** onde exatamente fica o ícone? Um print da tela depois do clique resolve.

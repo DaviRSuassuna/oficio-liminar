@@ -105,7 +105,7 @@ Estrutura do modelo real (parágrafos e trechos):
 
 ## Parte H: marcadores com nome nos modelos (Davi, 28/11)
 
-- Modelos Word aceitam `{{JUIZO}}`, `{{COMARCA}}`, `{{AUTOS}}`, `{{CHAVE}}`, `{{AUTOR}}`, `{{DOCUMENTO}}`, `{{TIPO_DOCUMENTO}}`, `{{DISPOSITIVO}}`, `{{EVENTO}}`, `{{UC}}`, `{{NUMERO_OFICIO}}`, `{{SGD}}`, `{{DATA}}` e `{{ANO}}`. Podem aparecer em qualquer ordem, ser omitidos ou repetidos. Marcadores partidos pelo Word herdam a formatação do primeiro trecho.
+- Modelos Word aceitam `{{JUIZO}}`, `{{CLASSE}}`, `{{AUTOS}}`, `{{CHAVE}}`, `{{AUTOR}}`, `{{DOCUMENTO}}`, `{{TIPO_DOCUMENTO}}`, `{{DISPOSITIVO}}`, `{{EVENTO}}`, `{{UC}}`, `{{NUMERO_OFICIO}}`, `{{SGD}}`, `{{DATA}}` e `{{ANO}}`. Podem aparecer em qualquer ordem, ser omitidos ou repetidos. Marcadores partidos pelo Word herdam a formatação do primeiro trecho.
 - O modo antigo com exatamente nove `PREENCHER` mantém o preenchimento e o cabeçalho originais. Misturar os modos ou usar nome desconhecido invalida o modelo. O erro de nome desconhecido mostra as opções aceitas.
 - `TIPO_DOCUMENTO` segue X11. `DISPOSITIVO` conserva os parágrafos. `DATA` sai por extenso. `ANO` vem da data e `SGD` usa o formato ano/09069/final. Campos sem valor saem como `PREENCHER`, inclusive `SGD` sem data ou sem final.
 - A prévia, as pendências e os lidos do processo usam os campos do modelo. A edição mostra o número do documento para calcular o tipo e a data para calcular o ano ou o SGD. Modelos antigos mantêm todos os campos.

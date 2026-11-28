@@ -28,6 +28,9 @@ class PaginaSimulada(BaseHTTPRequestHandler):
         acao = parametros.get("acao")
         evento = parametros.get("evento")
         numero = parametros.get("num_processo", [PRIMEIRO_PROCESSO])[0]
+        if url.path.startswith("/sgd"):
+            self.enviar((PAGINAS / "sgd.html").read_bytes(), "text/html; charset=utf-8")
+            return
         if numero not in PROCESSOS:
             self.send_error(404)
             return
@@ -91,6 +94,7 @@ def main():
         with ServidorSimulado((HOST, PORTA), PaginaSimulada) as http:
             for numero in PROCESSOS:
                 print(url_processo(PORTA, numero), flush=True)
+            print(f"http://{HOST}:{PORTA}/sgd/", flush=True)
             http.serve_forever()
     except KeyboardInterrupt:
         pass

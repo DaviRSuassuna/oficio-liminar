@@ -13,7 +13,7 @@ from .extracao import AUTOS, tipo_documento
 
 CAMPOS = {
     "juizo": "Juízo",
-    "comarca": "Comarca",
+    "classe": "Classe da ação",
     "autos": "Autos",
     "chave": "Chave do processo",
     "autor": "Autor",

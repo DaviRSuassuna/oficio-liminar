@@ -36,8 +36,25 @@ def proximo_numero(ultimo):
 def campos_para_preencher(atuais, leitura):
     return {
         campo: valor for campo, valor in leitura.items()
-        if valor and not campo_vazio(valor) and campo_vazio(atuais[campo])
+        if valor and not campo_vazio(valor) and campo_vazio(atuais.get(campo, ""))
     }
+
+
+def juntar_leituras(leituras):
+    """Junta os campos lidos de várias abas; o primeiro valor encontrado vale."""
+    juntos, autos = {}, []
+    for campos in leituras:
+        if campos.get("autos") and campos["autos"] not in autos:
+            autos.append(campos["autos"])
+        for campo, valor in campos.items():
+            if valor and not campo_vazio(valor) and campo_vazio(juntos.get(campo) or ""):
+                juntos[campo] = valor
+    if len(autos) > 1:
+        raise ValueError(
+            f"As abas escolhidas são de processos diferentes ({', '.join(autos)}). "
+            "Desmarque a aba que não é deste processo."
+        )
+    return juntos
 
 
 class Configuracao:
@@ -224,12 +241,16 @@ class API:
             _, leitura = self._ler_pdf_local(self._pdf)
             if leitura is None:
                 raise ValueError("O PDF não contém texto pesquisável.")
-        elif aba:
-            leitura = eproc.ler_processo(host=self._host, aba=aba)
+            lidos = extrair_campos(*leitura)
         else:
-            raise ValueError("Escolha uma aba de processo ou PDF.")
-        atualizados = campos_para_preencher(atuais or dict.fromkeys(oficio.CAMPOS, ""),
-                                           extrair_campos(*leitura))
+            # Aceita uma aba ou várias (processo, decisão, PDF e SGD) e junta o que cada uma tem.
+            abas = [aba] if isinstance(aba, str) else list(aba or [])
+            if not abas:
+                raise ValueError("Escolha ao menos uma aba do Chrome ou um PDF.")
+            lidos = juntar_leituras(
+                extrair_campos(*eproc.ler_processo(host=self._host, aba=item)) for item in abas
+            )
+        atualizados = campos_para_preencher(atuais or dict.fromkeys(oficio.CAMPOS, ""), lidos)
         return {"valores": atualizados, "sugestoes": self._config.sugestoes()}
 
     def previa(self, caminho):
