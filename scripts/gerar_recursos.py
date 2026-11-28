@@ -20,8 +20,8 @@ from repetitivo.oficio import MARCADORES_NOMEADOS
 
 
 EXEMPLOS = {
-    "juizo": "Vara de Exemplo",
-    "comarca": "Cidade Fictícia",
+    "juizo": "Juízo da Vara de Exemplo de Cidade Fictícia",
+    "classe": "Procedimento Comum Cível",
     "autos": "0000000-00.2026.8.27.0000",
     "chave": "000000000000",
     "autor": "Pessoa de Exemplo",
@@ -124,7 +124,7 @@ def gerar_modelo_exemplo():
     documento.add_paragraph("Cidade Fictícia, {{DATA}}.")
     documento.add_paragraph("Ao Setor de Atendimento do Órgão Destinatário")
     documento.add_paragraph("Assunto: encaminhamento de decisão")
-    documento.add_paragraph("Juízo: {{JUIZO}} | Comarca: {{COMARCA}}")
+    documento.add_paragraph("Juízo: {{JUIZO}} | Classe: {{CLASSE}}")
     documento.add_paragraph("Autos: {{AUTOS}} | Chave: {{CHAVE}}")
     documento.add_paragraph("Autor: {{AUTOR}} | {{TIPO_DOCUMENTO}}: {{DOCUMENTO}}")
     documento.add_paragraph("Solicitamos a análise da decisão do evento {{EVENTO}}, referente à unidade {{UC}}.")

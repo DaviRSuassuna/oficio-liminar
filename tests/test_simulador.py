@@ -7,7 +7,9 @@ from urllib.request import urlopen
 
 import pytest
 from docx import Document
+from playwright.sync_api import sync_playwright
 
+from repetitivo.app import API, Configuracao
 from repetitivo.atalho import comando_atalho_programa, localizar_chrome
 from repetitivo import eproc
 from repetitivo.eproc import conectar_chrome, ler_processo, listar_abas
@@ -82,7 +84,7 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
         assert [aba.eh_processo for aba in abas] == [True, True, False]
         assert abas[-1].numero is None
         assert abas[-1].rotulo.endswith(f" ({HOST})")
-        with pytest.raises(RuntimeError, match="não é uma página de detalhes de processo"):
+        with pytest.raises(RuntimeError, match="não é página de processo"):
             ler_processo(host=HOST, aba=abas[-1].id)
         assert listar_abas(HOST) == abas
         abas = abas[:2]
@@ -111,9 +113,27 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
             pdf = abertura.value
             pdf.wait_for_load_state("domcontentloaded")
         aba_pdf, = [aba for aba in listar_abas(HOST) if aba.eh_pdf]
+        with conectar_chrome() as navegador:
+            contexto = navegador.contexts[0]
+            base = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+            for endereco in (
+                url.replace("processo_selecionar", "acessar_documento") + "&evento=10",
+                base + "/sgd/",
+            ):
+                contexto.new_page().goto(endereco, wait_until="domcontentloaded")
+        abas_lidas = listar_abas(HOST)
+        decisao_html, = [aba for aba in abas_lidas if aba.eh_decisao]
+        sgd, = [aba for aba in abas_lidas if aba.eh_sgd]
+        api = API(Configuracao(None), simulador=True)
+        juntos = api.ler("chrome", [por_numero["0000456-00.2026.8.27.0000"], decisao_html.id, sgd.id])
+        assert juntos["valores"]["classe"] == "Procedimento Comum Cível"
+        assert juntos["valores"]["numero_oficio"] == "18407"
+        assert "sgd" not in juntos["valores"]
+        with pytest.raises(ValueError, match="processos diferentes"):
+            api.ler("chrome", [por_numero["0000789-00.2026.8.27.0000"], decisao_html.id])
         assert aba_pdf.rotulo.startswith("[PDF] ")
         campos_pdf = extrair_campos(*ler_processo(host=HOST, aba=aba_pdf.id))
-        for chave in ("autos", "autor", "juizo", "comarca", "uc", "evento"):
+        for chave in ("autos", "autor", "juizo", "classe", "uc", "evento"):
             assert campos_pdf[chave] == campos[chave]
         assert campos_pdf["dispositivo"].startswith("Ante o exposto")
         assert campos_pdf["dispositivo"].endswith("Intimem-se. Cumpra-se.")
@@ -123,8 +143,8 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
     assert "000.000.010-00" in campos["dispositivo"]
     assert "data certificada" not in campos["dispositivo"]
     assert campos == {
-        "juizo": "Juízo da 2ª Vara da Fazenda Pública",
-        "comarca": "Comarca de Vila Inventada",
+        "juizo": "Juízo da 2ª Vara da Fazenda Pública de Vila Inventada",
+        "classe": "Procedimento Comum Cível",
         "autos": "0000456-00.2026.8.27.0000",
         "chave": "TESTE202610",
         "autor": "MARINA CENÁRIO FICTÍCIO",
@@ -148,3 +168,50 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
     for campo, valor in campos.items():
         esperado += valor.split("\n\n") if campo == "dispositivo" else [valor]
     assert paragrafos == esperado
+
+
+def test_simulador_mantem_aviso_sgd_aberto(tmp_path, monkeypatch):
+    chrome = localizar_chrome()
+    if chrome is None:
+        pytest.skip("Chrome não encontrado nos caminhos padrão do Windows")
+
+    perfil = tmp_path / "chrome"
+    with servidor() as url, sync_playwright() as playwright:
+        base = f"http://{urlsplit(url).netloc}/sgd/"
+        with playwright.chromium.launch_persistent_context(
+            perfil, executable_path=chrome, headless=True, args=["--remote-debugging-port=0"]
+        ) as contexto:
+            pagina = contexto.pages[0]
+            pagina.goto(base)
+            porta = (perfil / "DevToolsActivePort").read_text(encoding="utf-8").splitlines()[0]
+            monkeypatch.setattr(eproc, "CDP_URL", f"http://{HOST}:{porta}")
+            api = API(Configuracao(None), simulador=True)
+            observador = api._observador_sgd
+            observador.iniciar()
+            try:
+                assert observador.conectado.wait(8)
+                clicar_e_conferir_aviso(pagina, api, 1, 0)
+                nova = contexto.new_page()
+                nova.goto(base + "?divergente")
+                clicar_e_conferir_aviso(nova, api, 2, 2)
+            finally:
+                observador.parar()
+
+
+def clicar_e_conferir_aviso(pagina, api, versao, divergencias):
+    fechados = []
+    pagina.on("dialogclosed", lambda dialogo: fechados.append(dialogo))
+    with pagina.expect_event("dialog", timeout=5000) as abertura:
+        pagina.locator("#salvar").evaluate("botao => { setTimeout(() => botao.click(), 0); }")
+    prazo = monotonic() + 5
+    while api.ultimo_aviso_sgd().get("versao", 0) < versao and monotonic() < prazo:
+        sleep(0.05)
+    aviso = api.ultimo_aviso_sgd(2026)
+    assert aviso["versao"] == versao
+    assert aviso["numero_oficio"] == "00123"
+    assert aviso["sgd"] == "000045"
+    assert len(aviso["conferir"]) == divergencias
+    pagina.wait_for_timeout(100)
+    assert not fechados
+    with pagina.expect_event("dialogclosed", timeout=5000):
+        abertura.value.accept()

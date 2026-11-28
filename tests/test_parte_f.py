@@ -17,8 +17,8 @@ def test_extrair_pdf_simulado():
     campos = extrair_campos(*classificar_texto_pdf(texto, titulo))
     assert campos["autos"] == "0000456-00.2026.8.27.0000"
     assert campos["autor"] == "MARINA CENÁRIO FICTÍCIO"
-    assert campos["juizo"] == "Juízo da 2ª Vara da Fazenda Pública"
-    assert campos["comarca"] == "Comarca de Vila Inventada"
+    assert campos["juizo"] == "Juízo da 2ª Vara da Fazenda Pública de Vila Inventada"
+    assert campos["classe"] == "Procedimento Comum Cível"
     assert campos["evento"] == "10"
     assert campos["uc"] == "000.000.010-00"
     assert campos["dispositivo"].startswith("Ante o exposto")
@@ -74,6 +74,8 @@ def test_ler_pdf_pela_sessao_da_aba():
 
 def test_pdf_de_processo_e_preenchimento_incremental():
     texto = """Nº do processo: 0000001-00.2026.8.27.0001
+Classe da ação
+PROCEDIMENTO COMUM CÍVEL
 Órgão Julgador
 Juízo da 1ª Vara de Fazenda Pública de Cidade Exemplo
 Chave do processo: AB123456
@@ -86,8 +88,8 @@ RÉU
     atuais.update(autor="Autora conferida", chave=" PREENCHER ", dispositivo="Texto já revisado")
     atualizacoes = campos_para_preencher(atuais, resultado)
     assert atualizacoes == {
-        "juizo": "Juízo da 1ª Vara de Fazenda Pública",
-        "comarca": "Comarca de Cidade Exemplo",
+        "juizo": "Juízo da 1ª Vara de Fazenda Pública de Cidade Exemplo",
+        "classe": "Procedimento Comum Cível",
         "autos": "0000001-00.2026.8.27.0001",
         "chave": "AB123456",
         "documento": "000.111.222-00",

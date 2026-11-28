@@ -22,14 +22,64 @@ def identificar_chave(texto):
     return encontrado[1] if encontrado else None
 
 
-def separar_juizo_comarca(orgao):
-    if not orgao:
-        return None, None
-    orgao = re.sub(r"(?i)^ju[ií]zo\b", "Juízo", " ".join(orgao.split()))
-    partes = re.match(r"^(.*)\s+de\s+([A-ZÀ-Ú][A-Za-zÀ-ú '-]*)$", orgao)
-    if partes:
-        return partes[1], f"Comarca de {partes[2]}"
-    return orgao, None
+COLUNAS = re.compile(r"\t| {2,}")
+
+
+def valor_do_rotulo(rotulo, texto):
+    """Valor do rótulo na página: ao lado dele ou na mesma coluna da linha de baixo."""
+    padrao = re.compile(rf"^{rotulo}\s*:?\s*(.*)$", re.I)
+    linhas = [linha.strip() for linha in (texto or "").splitlines()]
+    linhas = [linha for linha in linhas if linha]
+    for indice, linha in enumerate(linhas):
+        colunas = [coluna.strip() for coluna in COLUNAS.split(linha)]
+        for coluna, celula in enumerate(colunas):
+            achado = padrao.match(celula)
+            if not achado:
+                continue
+            if achado[1]:
+                return achado[1]
+            if indice + 1 < len(linhas):
+                abaixo = [valor.strip() for valor in COLUNAS.split(linhas[indice + 1])]
+                return abaixo[coluna] if coluna < len(abaixo) else abaixo[0]
+    return None
+
+
+def normalizar_juizo(orgao):
+    # D1: o juízo é o Órgão Julgador inteiro, sem o rótulo. Às vezes o DOM devolve
+    # o rótulo ("Órgão Julgador:") junto ou no lugar do valor.
+    orgao = " ".join((orgao or "").split())
+    orgao = re.sub(r"(?i)^Órgão\s+Julgador\s*:?\s*", "", orgao)
+    if not re.match(r"(?i)(?:ju[ií]zo|\d+\s*[ªºa°]?\s+vara|vara)\b", orgao):
+        return None
+    if not re.match(r"(?i)ju[ií]zo\b", orgao):
+        orgao = f"Juízo da {orgao}"
+    return re.sub(r"(?i)^ju[ií]zo\b", "Juízo", orgao)
+
+
+MINUSCULAS = {"a", "as", "o", "os", "e", "de", "da", "das", "do", "dos", "em", "na", "no", "por"}
+
+
+def normalizar_classe(classe):
+    classe = " ".join((classe or "").split())
+    classe = re.sub(r"(?i)^Classe(?:\s+da\s+a[cç][aã]o)?\s*:?\s*", "", classe).strip(" :-")
+    if classe.isupper():
+        # O eproc mostra a classe em maiúsculas; no ofício ela fica como título.
+        palavras = classe.lower().split()
+        classe = " ".join(
+            palavra if indice and palavra in MINUSCULAS else palavra[:1].upper() + palavra[1:]
+            for indice, palavra in enumerate(palavras)
+        )
+    return classe or None
+
+
+def identificar_classe(texto):
+    # Página do processo: "Classe da ação" com o valor ao lado ou embaixo.
+    classe = normalizar_classe(valor_do_rotulo(r"Classe\s+da\s+a[cç][aã]o", texto))
+    if classe:
+        return classe
+    # Decisão: cabeçalho "PROCEDIMENTO COMUM CÍVEL Nº 0000000-00.2026.8.27.0000/TO".
+    cabecalho = re.search(r"(?im)^[ \t]*([^\n\d]{3,}?)\s+N[ºo°]\s*" + AUTOS, texto or "")
+    return normalizar_classe(cabecalho[1]) if cabecalho else None
 
 
 def tipo_documento(documento):
@@ -105,15 +155,50 @@ def classificar_texto_pdf(texto, titulo):
     )[0]
     autor = re.search(r"(?im)^[ \t]*AUTOR(?:A)?[ \t]*:[ \t]*([^\n]+)", cabecalho)
     orgao = re.search(
-        r"(?im)^[ \t]*((?:Ju[ií]zo\b|(?:\d+ª?\s+)?Vara\b)[^\n]*)", cabecalho
+        r"(?im)^[ \t]*((?:Ju[ií]zo\b|(?:\d+\s*[ªºa°]?\s+)?Vara\b)[^\n]*)", cabecalho
     )
-    juizo = orgao[1].strip() if orgao else None
-    if juizo and not re.match(r"(?i)Ju[ií]zo\b", juizo):
-        juizo = f"Juízo da {juizo}"
-    dados = {"autos": identificar_autos(cabecalho), "orgao": juizo}
+    dados = {
+        "autos": identificar_autos(cabecalho),
+        "orgao": normalizar_juizo(orgao[1]) if orgao else None,
+        "classe": identificar_classe(cabecalho),
+    }
     if autor:
         dados["autor"] = autor[1].strip()
     return "", dados, texto, numero_evento
+
+
+def extrair_sgd(campos):
+    """Sugestão de número do ofício na tela de cadastro do SGD."""
+    for campo in campos:
+        rotulo, valor = campo.get("rotulo") or "", campo.get("valor") or ""
+        # "IDENTIFICAÇÃO: 18407/2026/GAB - GERAL" -> ofício nº 18407.
+        if re.search(r"(?i)identifica[cç][aã]o", rotulo):
+            numero = re.match(r"\s*(\d+)\s*/\s*\d{4}\b", valor)
+            if numero:
+                return {"numero_oficio": numero[1]}
+    return {}
+
+
+def ler_aviso_sgd(texto, ano_esperado=None):
+    aviso = re.match(
+        r"O DOCUMENTO (\d{4})\s*/\s*(\d{5})\s*/\s*(\d+) FOI INCLUÍDO COM SUCESSO\."
+        r"\s*NÚMERO DE IDENTIFICAÇÃO AUTOMÁTICA:\s*(\d+)\s*/\s*(\d{4})\s*/\s*([A-Z0-9-]+)\b",
+        " ".join(texto.split()),
+        re.IGNORECASE,
+    )
+    if not aviso:
+        return {}
+    ano_sgd, orgao, sgd, numero_oficio, ano_oficio, unidade = aviso.groups()
+    conferir = []
+    if ano_esperado is not None:
+        for rotulo, ano in (("SGD", ano_sgd), ("identificação automática", ano_oficio)):
+            if ano != str(ano_esperado):
+                conferir.append(f"Ano do campo {rotulo} no aviso é {ano}. A data do ofício indica {ano_esperado}.")
+    if orgao != "09069":
+        conferir.append(f"Órgão do SGD no aviso é {orgao}. O modelo usa 09069.")
+    if unidade.upper() != "GAB":
+        conferir.append(f"Unidade da identificação no aviso é {unidade}. O modelo usa GAB.")
+    return {"numero_oficio": numero_oficio, "sgd": sgd, "conferir": conferir}
 
 
 def identificar_evento_decisao(texto):
@@ -129,20 +214,19 @@ def identificar_evento_decisao(texto):
 
 
 def extrair_campos(texto_pagina, dados_dom, texto_decisao, evento):
-    orgao = dados_dom.get("orgao")
-    if not orgao:
-        rotulo = re.search(
-            r"(?im)^[ \t]*Órgão Julgador[ \t]*:?[ \t]*(?:[^\n]*\n[ \t\r\n]*)?"
-            r"(Ju[ií]zo\b[^\n]*)",
-            texto_pagina,
-        )
-        if rotulo:
-            orgao = re.split(r"\t| {2,}", rotulo[1], maxsplit=1)[0]
-    juizo, comarca = separar_juizo_comarca(orgao)
+    juizo = normalizar_juizo(dados_dom.get("orgao")) or normalizar_juizo(
+        valor_do_rotulo(r"Órgão\s+Julgador", texto_pagina)
+    )
+    if not juizo and texto_decisao:
+        juizo = classificar_texto_pdf(texto_decisao, "")[1].get("orgao")
+    classe = (
+        normalizar_classe(dados_dom.get("classe")) or identificar_classe(texto_pagina)
+        or identificar_classe(texto_decisao)
+    )
     autor, documento = parsear_autor_e_documento(dados_dom.get("autorBloco"), texto_pagina)
     return {
         "juizo": juizo,
-        "comarca": comarca,
+        "classe": classe,
         "autos": identificar_autos(dados_dom.get("autos") or "") or identificar_autos(texto_pagina),
         "chave": identificar_chave(texto_pagina),
         "autor": autor or dados_dom.get("autor"),
@@ -150,4 +234,4 @@ def extrair_campos(texto_pagina, dados_dom, texto_decisao, evento):
         "dispositivo": identificar_dispositivo(texto_decisao),
         "evento": evento or identificar_evento_decisao(texto_pagina),
         "uc": identificar_uc(texto_decisao),
-    }
+    } | {campo: dados_dom[campo] for campo in ("numero_oficio", "sgd") if dados_dom.get(campo)}

@@ -55,10 +55,10 @@ def capturar(pagina, api, dialogos, executor, pasta):
         )) };
         window.dispatchEvent(new Event("pywebviewready"));
     }""", ["iniciar", "listar_abas", "adicionar_modelo", "importar_pdf", "ler",
-           "ler_outro_pdf", "previa", "gerar"])
+           "ler_outro_pdf", "previa", "gerar", "ultimo_aviso_sgd"])
 
     pagina.locator(".modelo.adicionar").click()
-    pagina.locator(".aba").filter(has_text="Página de processo detectada").first.wait_for()
+    pagina.locator(".aba").filter(has_text="Página do processo").first.wait_for()
     pagina.locator("#ler:enabled").wait_for()
     captura("inicio.png")
 
@@ -135,11 +135,12 @@ figcaption { font-size: 9pt; margin-top: 4pt; }
 </section>
 <section>
 <h1>Ler o processo</h1>
-<p>Para usar um arquivo baixado, selecione <strong>Importar PDF</strong> e escolha a página impressa do processo ou a decisão. Depois clique em <strong>Ler processo e conferir</strong>.</p>
+<p>Para usar um arquivo baixado, selecione <strong>Importar PDF</strong> e escolha a página impressa do processo ou a decisão. Depois clique em <strong>Ler e conferir</strong>.</p>
 <figure><img src="pdf.png" alt="Modo Importar PDF com um arquivo selecionado"><figcaption>Decisão em PDF selecionada para leitura.</figcaption></figure>
 <h2>O que cada origem traz</h2>
-<p>A página do processo fornece juízo, comarca, número dos autos, autor, CPF ou CNPJ e evento. Pela aba do Chrome, o programa também tenta ler a chave. Da decisão, o programa extrai o dispositivo e a unidade consumidora (UC).</p>
-<p>Ao ler a aba de detalhes, o programa também tenta abrir e ler a decisão. Na conferência, <strong>Reler processo</strong> volta à origem inicial e preenche só os campos vazios ou pendentes. Escolher outra origem em <strong>Início</strong> inicia uma nova conferência.</p>
+<p>Marque no Chrome todas as abas com dados do ofício. A página do processo fornece juízo, número dos autos, autor, CPF ou CNPJ e evento; pela aba do Chrome, o programa também tenta ler a chave. A decisão (Evento N - DECDESPA1) fornece a classe da ação, o dispositivo e a unidade consumidora (UC). Se as abas forem de processos diferentes, o programa avisa.</p>
+<p>Ao salvar no SGD, o aviso preenche os dois números do ofício. Clique em OK no Chrome e confira na revisão se há divergências de ano, órgão ou unidade.</p>
+<p>Ao ler a aba de detalhes, o programa também tenta abrir e ler a decisão. Na conferência, <strong>Reler abas</strong> volta à origem inicial e preenche só os campos vazios ou pendentes. Escolher outra origem em <strong>Início</strong> inicia uma nova conferência.</p>
 </section>
 <section>
 <h1>Completar com a decisão em PDF</h1>

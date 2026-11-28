@@ -24,8 +24,8 @@ def test_extracao():
         ler(FIXTURES, "processo.txt"), {}, ler(FIXTURES, "decisao.txt"), "99"
     )
     assert campos == {
-        "juizo": "Juízo da 1ª Vara de Fazenda Pública",
-        "comarca": "Comarca de Cidade Exemplo",
+        "juizo": "Juízo da 1ª Vara de Fazenda Pública de Cidade Exemplo",
+        "classe": "Procedimento Comum Cível",
         "autos": "0000001-00.2026.8.27.0001",
         "chave": "AB123456",
         "autor": "NOME FICTÍCIO",
@@ -196,3 +196,86 @@ def test_modelo_real_com_dados_inventados(tmp_path):
     assert "Intimem-se. ." not in texto
     assert "123.456.789-00.." not in texto
     assert "PREENCHER" not in texto
+
+
+def test_juizo_sem_rotulo_e_classe_da_pagina():
+    # No eproc, [id*="OrgaoJulgador"] pode devolver o rótulo em vez do valor.
+    texto = (
+        "Nº do processo:\tClasse da ação:\tCompetência:\n"
+        "0000001-00.2026.8.27.0001\tMANDADO DE SEGURANÇA CÍVEL\tCÍVEL\n"
+        "Órgão Julgador:\tJuiz(a):\n"
+        "Juizo da 1ª Vara de Fazenda Pública de Cidade Exemplo\tJUÍZA FICTÍCIA\n"
+    )
+    campos = extrair_campos(texto, {"orgao": "Órgão Julgador:", "classe": "Classe da ação:"}, "", None)
+    assert campos["juizo"] == "Juízo da 1ª Vara de Fazenda Pública de Cidade Exemplo"
+    assert campos["classe"] == "Mandado de Segurança Cível"
+
+
+def test_decisao_html_traz_classe_juizo_e_ordinal_sem_simbolo():
+    from repetitivo.extracao import classificar_texto_pdf
+
+    texto = (
+        "Poder Judiciário\nTribunal de Justiça do Estado do Tocantins\n"
+        "1a Vara da Fazenda e Registros Públicos de Cidade Exemplo\n"
+        "PROCEDIMENTO COMUM CÍVEL N° 0000001-00.2026.8.27.0001/TO\n"
+        "AUTOR: NOME FICTÍCIO\nRÉU: ESTADO DO TOCANTINS\nDESPACHO/DECISÃO\n"
+        "III - DISPOSITIVO\nAnte o exposto, defiro.\n"
+    )
+    campos = extrair_campos(*classificar_texto_pdf(texto, "Evento 10 - DECDESPA1"))
+    assert campos["juizo"] == "Juízo da 1a Vara da Fazenda e Registros Públicos de Cidade Exemplo"
+    assert campos["classe"] == "Procedimento Comum Cível"
+    assert campos["evento"] == "10"
+
+
+def test_cadastro_sgd_traz_apenas_sugestao_de_numero_do_oficio():
+    from repetitivo.extracao import extrair_sgd
+
+    campos = [
+        {"rotulo": "DATA DE ABERTURA:*", "valor": "28/11/2026"},
+        {"rotulo": "REFERÊNCIA:", "valor": "2026/09069/000045"},
+        {"rotulo": "IDENTIFICAÇÃO:*", "valor": "00123/2026/GAB - GERAL"},
+    ]
+    assert extrair_sgd(campos) == {"numero_oficio": "00123"}
+    assert extrair_sgd([]) == {}
+
+
+def test_ler_aviso_sgd():
+    from repetitivo.extracao import ler_aviso_sgd
+
+    aviso = (
+        "O DOCUMENTO 2026/09069/078484 FOI INCLUÍDO COM SUCESSO. "
+        "NÚMERO DE IDENTIFICAÇÃO AUTOMÁTICA: 4556/2026/SFT "
+        "A CARGA DO MESMO ENCONTRA-SE NA UNIDADE SFT."
+    )
+    esperado = {
+        "numero_oficio": "4556",
+        "sgd": "078484",
+        "conferir": ["Unidade da identificação no aviso é SFT. O modelo usa GAB."],
+    }
+    assert ler_aviso_sgd(aviso, 2026) == esperado
+    assert ler_aviso_sgd("\n " + aviso.replace(" ", " \n\t").replace("/", " / "), "2026") == esperado
+    divergente = aviso.replace("2026/09069", "2025/01234").replace("4556/2026", "4556/2024")
+    assert ler_aviso_sgd(divergente, 2026) == {
+        **esperado,
+        "conferir": [
+            "Ano do campo SGD no aviso é 2025. A data do ofício indica 2026.",
+            "Ano do campo identificação automática no aviso é 2024. A data do ofício indica 2026.",
+            "Órgão do SGD no aviso é 01234. O modelo usa 09069.",
+            *esperado["conferir"],
+        ],
+    }
+    assert ler_aviso_sgd("2026/09069/000045 · 00123/2026/GAB") == {}
+
+
+def test_abas_de_processos_diferentes_sao_recusadas():
+    from repetitivo.app import juntar_leituras
+
+    processo = {"autos": "0000001-00.2026.8.27.0001", "autor": "NOME FICTÍCIO", "uc": None}
+    decisao = {"autos": "0000001-00.2026.8.27.0001", "uc": "000.000.010-00", "autor": "OUTRO"}
+    sgd = {"numero_oficio": "00123", "sgd": "000045"}
+    assert juntar_leituras([processo, decisao, sgd]) == {
+        "autos": "0000001-00.2026.8.27.0001", "autor": "NOME FICTÍCIO", "uc": "000.000.010-00",
+        "numero_oficio": "00123", "sgd": "000045",
+    }
+    with pytest.raises(ValueError, match="processos diferentes"):
+        juntar_leituras([processo, {"autos": "0000002-00.2026.8.27.0001"}])

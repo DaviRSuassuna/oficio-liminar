@@ -38,6 +38,24 @@
         ],
         "createdAt": "2026-11-28T03:08:26.161Z",
         "reason": "fixture do simulador: cabeçalho pequeno imita a decisão impressa do eproc"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "simulador/sgd.html"
+        ],
+        "createdAt": "2026-11-28T19:38:20.529Z",
+        "reason": "fixture do simulador que imita a tela do SGD, não é UI do produto"
+      },
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "simulador/sgd.html"
+        ],
+        "createdAt": "2026-11-28T19:38:52.289Z",
+        "reason": "fixture do simulador que imita a tela do SGD (Arial), não é UI do produto"
       }
     ]
   }

@@ -3,9 +3,9 @@
 const $ = id => document.getElementById(id);
 const cabecalho = ["numero_oficio", "sgd", "data"];
 const estado = {
-  modelos: [], modelo: null, abas: [], aba: null, pdf: null, origem: "chrome",
+  modelos: [], modelo: null, abas: [], selecionadas: new Set(), pdf: null, origem: "chrome",
   rotulos: {}, valores: {}, previa: [], usados: [], nomeados: false,
-  campo: null, ocupado: false, atualizando: false
+  campo: null, ocupado: false, atualizando: false, versaoAviso: 0
 };
 const vazio = valor => !valor || ["", "PREENCHER"].includes(valor.trim());
 const arquivo = caminho => caminho.split(/[\\/]/).pop();
@@ -116,28 +116,55 @@ function mostrarGerenciador() {
   $("lista-gerenciar").replaceChildren(...(itens.length ? itens : [elemento("p", "", "Nenhum modelo salvo.")]));
 }
 
+// Tipos de aba que o programa sabe ler. Várias podem ser marcadas ao mesmo tempo.
+const tipoAba = aba => aba.eh_processo ? "processo" : aba.eh_decisao ? "decisao" :
+  aba.eh_pdf ? "pdf" : aba.eh_sgd ? "sgd" : null;
+const TIPOS_ABA = {
+  processo: { icone: "⚖", descricao: "Página do processo: juízo, autos, chave, autor" },
+  decisao: { icone: "§", descricao: "Decisão do eproc: classe, dispositivo, UC" },
+  pdf: { icone: "▤", descricao: "PDF aberto no Chrome" },
+  sgd: { icone: "✉", descricao: "SGD: sugestão de nº do ofício" },
+};
+const abaUtil = aba => Boolean(tipoAba(aba));
+const abasSelecionadas = () => estado.abas.filter(aba => estado.selecionadas.has(aba.id));
+
 function mostrarAbas() {
   const itens = estado.abas.map(aba => {
+    const tipo = TIPOS_ABA[tipoAba(aba)];
     const item = botao("", () => {
-      estado.aba = aba;
+      if (estado.selecionadas.has(aba.id)) estado.selecionadas.delete(aba.id);
+      else estado.selecionadas.add(aba.id);
       mostrarAbas();
       atualizarSelecao();
-      $("abas").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+      $("abas").querySelector(`[data-aba="${CSS.escape(aba.id)}"]`).focus({ preventScroll: true });
     }, "aba");
-    item.disabled = !aba.eh_processo && !aba.eh_pdf;
-    item.setAttribute("aria-pressed", estado.aba === aba);
-    const icone = elemento("span", "icone", aba.eh_processo ? "⚖" : aba.eh_pdf ? "▤" : "○");
+    item.dataset.aba = aba.id;
+    item.disabled = !tipo;
+    item.setAttribute("aria-pressed", estado.selecionadas.has(aba.id));
+    const icone = elemento("span", "icone", tipo ? tipo.icone : "○");
     icone.setAttribute("aria-hidden", "true");
     const info = elemento("span");
-    const titulo = aba.eh_processo ? aba.titulo : aba.titulo + " (" + aba.dominio + ")";
-    let descricao = "Não é página de processo";
-    if (aba.eh_processo) descricao = "Página de processo detectada";
-    if (aba.eh_pdf) descricao = "PDF aberto no Chrome";
-    info.append(elemento("strong", "", titulo), elemento("small", "", descricao));
+    const titulo = aba.eh_processo ? aba.titulo + (aba.numero ? " · " + aba.numero : "") :
+      aba.titulo + " (" + aba.dominio + ")";
+    info.append(elemento("strong", "", titulo),
+      elemento("small", "", tipo ? tipo.descricao : "Esta aba não tem dados do ofício"));
     item.append(icone, info);
     return item;
   });
   $("abas").replaceChildren(...itens);
+}
+
+function selecaoInicial() {
+  // Mantém o que já estava marcado; se nada sobrou, marca a primeira aba de cada tipo.
+  const ids = new Set(estado.abas.filter(abaUtil).map(aba => aba.id));
+  const mantidas = [...estado.selecionadas].filter(id => ids.has(id));
+  if (mantidas.length) return new Set(mantidas);
+  const primeiras = new Map();
+  for (const aba of estado.abas) {
+    const tipo = tipoAba(aba);
+    if (tipo && !primeiras.has(tipo)) primeiras.set(tipo, aba.id);
+  }
+  return new Set(primeiras.values());
 }
 
 async function atualizarAbas() {
@@ -148,14 +175,13 @@ async function atualizarAbas() {
   atualizarSelecao();
   try {
     estado.abas = await api().listar_abas();
-    estado.aba = estado.abas.find(aba => aba.id === estado.aba?.id && (aba.eh_processo || aba.eh_pdf)) ||
-      estado.abas.find(aba => aba.eh_processo || aba.eh_pdf) || null;
-    $("ajuda-chrome").textContent = estado.aba ?
-      "Abra o processo no Chrome e clique em Atualizar se a aba não aparecer aqui." :
-      "Abra os detalhes do processo no Chrome e clique em Atualizar.";
+    estado.selecionadas = selecaoInicial();
+    $("ajuda-chrome").textContent = estado.selecionadas.size ?
+      "Marque todas as abas com dados do ofício: processo, decisão e SGD. Clique em Atualizar se faltar alguma." :
+      "Abra o processo, a decisão e o SGD no Chrome e clique em Atualizar.";
   } catch (erro) {
     estado.abas = [];
-    estado.aba = null;
+    estado.selecionadas = new Set();
     const mensagem = erro.message || "";
     $("ajuda-chrome").textContent = mensagem.includes("Chrome eproc não está aberto") ?
       "Clique em Abrir Chrome eproc, abra o processo e depois clique em Atualizar." :
@@ -203,8 +229,10 @@ function trocarOrigem(origem) {
 
 function atualizarSelecao() {
   let fonte = "";
-  if (estado.origem === "chrome" && estado.aba) {
-    fonte = estado.aba.eh_pdf ? "PDF · " + estado.aba.titulo : "⚖ Processo " + (estado.aba.numero || estado.aba.titulo);
+  const marcadas = abasSelecionadas();
+  if (estado.origem === "chrome" && marcadas.length) {
+    fonte = marcadas.map(aba => TIPOS_ABA[tipoAba(aba)].icone + " " +
+      (aba.eh_processo ? "Processo " + (aba.numero || aba.titulo) : aba.titulo)).join(" + ");
   } else if (estado.origem === "pdf" && estado.pdf) {
     fonte = "PDF · " + estado.pdf.nome;
   }
@@ -215,7 +243,7 @@ function atualizarSelecao() {
       return chip;
     }));
   }
-  const pronto = estado.origem === "chrome" ? estado.aba && !estado.atualizando : estado.pdf?.pesquisavel;
+  const pronto = estado.origem === "chrome" ? marcadas.length && !estado.atualizando : estado.pdf?.pesquisavel;
   $("ler").disabled = !estado.modelo || !pronto || estado.ocupado;
 }
 
@@ -409,6 +437,36 @@ function mostrarRevisao(revisao) {
   for (const id of ["abrir-pasta", "gerenciar"]) $(id).hidden = revisao;
 }
 
+function mostrarAvisoSGD(aviso) {
+  $("aviso-sgd").hidden = !aviso.versao ||
+    !estado.usados.some(campo => campo === "numero_oficio" || campo === "sgd");
+  const lista = $("conferir-sgd");
+  const avisos = aviso.conferir || [];
+  if (lista.textContent !== avisos.join("")) {
+    lista.replaceChildren(...avisos.map(texto => elemento("li", "", texto)));
+  }
+  lista.hidden = !avisos.length;
+}
+
+async function atualizarAvisoSGD() {
+  try {
+    if (!$("revisao").hidden && !estado.ocupado) {
+      const data = estado.valores.data;
+      const ano = /^\d{2}\/\d{2}\/(\d{4})$/.exec(data?.trim())?.[1] || null;
+      const aviso = await api().ultimo_aviso_sgd(ano);
+      if (!$("revisao").hidden && !estado.ocupado && data === estado.valores.data) {
+        if (aviso.versao > estado.versaoAviso) {
+          estado.versaoAviso = aviso.versao;
+          for (const campo of ["numero_oficio", "sgd"]) alterarCampo(campo, aviso[campo]);
+        }
+        mostrarAvisoSGD(aviso);
+      }
+    }
+  } finally {
+    setTimeout(atualizarAvisoSGD, 3000);
+  }
+}
+
 async function ler(releitura, outroPDF = false) {
   if (estado.ocupado) return;
   estado.ocupado = true;
@@ -418,18 +476,20 @@ async function ler(releitura, outroPDF = false) {
   $("ler-outro-pdf").disabled = $("reler").disabled = $("gerar").disabled = $("inicio").disabled = true;
   const controle = $(outroPDF ? "ler-outro-pdf" : releitura ? "reler" : "ler");
   const rotulo = controle.textContent;
-  controle.textContent = outroPDF ? "Lendo PDF…" : "Lendo processo…";
+  controle.textContent = outroPDF ? "Lendo PDF…" : "Lendo…";
   try {
     const atuais = releitura ? Object.fromEntries(Object.keys(estado.rotulos)
       .filter(campo => !cabecalho.includes(campo)).map(campo => [campo, estado.valores[campo] || ""])) : null;
     const resultado = outroPDF ? await api().ler_outro_pdf(atuais) :
-      await api().ler(estado.origem, estado.aba?.id || null, atuais);
+      await api().ler(estado.origem, abasSelecionadas().map(aba => aba.id), atuais);
     if (!resultado) return;
     let preenchidos = Object.keys(resultado.valores);
     if (releitura) {
       preenchidos = [];
       for (const [campo, valor] of Object.entries(resultado.valores)) {
-        if (!vazio(estado.valores[campo])) continue;
+        if (estado.versaoAviso && ["numero_oficio", "sgd"].includes(campo)) continue;
+        if (!vazio(estado.valores[campo]) && !cabecalho.includes(campo)) continue;
+        if (estado.valores[campo] === valor) continue;
         alterarCampo(campo, valor);
         preenchidos.push(campo);
       }
@@ -442,6 +502,9 @@ async function ler(releitura, outroPDF = false) {
       estado.usados = previa.campos;
       estado.nomeados = previa.nomeados;
       estado.valores = { ...resultado.sugestoes, ...resultado.valores };
+      const aviso = resultado.aviso_sgd || {};
+      estado.versaoAviso = aviso.versao || 0;
+      mostrarAvisoSGD(aviso);
       estado.campo = null;
       for (const campo of cabecalho) {
         $(campo).closest("label").hidden = !estado.usados.includes(campo);
@@ -556,6 +619,7 @@ window.addEventListener("pywebviewready", () => executar(async () => {
   estado.modelo = estado.modelos[0] || null;
   estado.rotulos = inicio.rotulos;
   mostrarModelos();
+  atualizarAvisoSGD();
   await atualizarAbas();
   if (inicio.aviso) status(inicio.aviso, true);
 }), { once: true });
