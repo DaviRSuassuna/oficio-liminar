@@ -189,16 +189,45 @@ def ler_aviso_sgd(texto, ano_esperado=None):
     if not aviso:
         return {}
     ano_sgd, orgao, sgd, numero_oficio, ano_oficio, unidade = aviso.groups()
+    return conferir_sgd(ano_sgd, orgao, sgd, numero_oficio, ano_oficio, unidade, ano_esperado, "no aviso", "identificação automática")
+
+
+def conferir_sgd(ano_sgd, orgao, sgd, numero_oficio, ano_oficio, unidade, ano_esperado=None,
+                 fonte="na tela do SGD", identificacao="identificação"):
     conferir = []
     if ano_esperado is not None:
-        for rotulo, ano in (("SGD", ano_sgd), ("identificação automática", ano_oficio)):
-            if ano != str(ano_esperado):
-                conferir.append(f"Ano do campo {rotulo} no aviso é {ano}. A data do ofício indica {ano_esperado}.")
-    if orgao != "09069":
-        conferir.append(f"Órgão do SGD no aviso é {orgao}. O modelo usa 09069.")
-    if unidade.upper() != "GAB":
-        conferir.append(f"Unidade da identificação no aviso é {unidade}. O modelo usa GAB.")
-    return {"numero_oficio": numero_oficio, "sgd": sgd, "conferir": conferir}
+        for rotulo, ano in (("SGD", ano_sgd), (identificacao, ano_oficio)):
+            if ano and ano != str(ano_esperado):
+                conferir.append(f"Ano do campo {rotulo} {fonte} é {ano}. A data do ofício indica {ano_esperado}.")
+    if orgao and orgao != "09069":
+        conferir.append(f"Órgão do SGD {fonte} é {orgao}. O modelo usa 09069.")
+    if unidade and unidade.upper() != "GAB":
+        conferir.append(f"Unidade da identificação {fonte} é {unidade}. O modelo usa GAB.")
+    resultado = {"conferir": conferir}
+    if sgd:
+        resultado["sgd"] = sgd
+    if numero_oficio:
+        resultado["numero_oficio"] = numero_oficio
+    return resultado
+
+
+def ler_numeros_sgd(texto, ano_esperado=None):
+    """Qualquer tela do SGD: nº do documento AAAA/OOOOO/NNNNNN e identificação NNNNN/AAAA/UNIDADE."""
+    texto = " ".join((texto or "").split())
+    documentos = set(re.findall(r"\b(\d{4})\s*/\s*(\d{5})\s*/\s*(\d+)\b", texto))
+    identificacoes = set(re.findall(r"\b(\d+)\s*/\s*(\d{4})\s*/\s*([A-Z]{2,}[A-Z0-9-]*)\b", texto))
+    documento = documentos.pop() if len(documentos) == 1 else ("", "", "")
+    identificacao = identificacoes.pop() if len(identificacoes) == 1 else ("", "", "")
+    if not any(documento) and not any(identificacao):
+        if documentos or identificacoes:
+            return {"conferir": ["A tela do SGD mostra mais de um número. Abra a tela do documento certo."]}
+        return {}
+    ano_sgd, orgao, sgd = documento
+    numero_oficio, ano_oficio, unidade = identificacao
+    resultado = conferir_sgd(ano_sgd, orgao, sgd, numero_oficio, ano_oficio, unidade, ano_esperado)
+    if len(documentos) > 0 or len(identificacoes) > 0:
+        resultado["conferir"].append("A tela do SGD mostra mais de um número. Confira o nº do ofício e o SGD.")
+    return resultado
 
 
 def identificar_evento_decisao(texto):

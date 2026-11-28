@@ -128,6 +128,7 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
         juntos = api.ler("chrome", [por_numero["0000456-00.2026.8.27.0000"], decisao_html.id, sgd.id])
         assert juntos["valores"]["classe"] == "Procedimento Comum Cível"
         assert juntos["valores"]["numero_oficio"] == "18407"
+        assert any(aba.id == decisao_html.id for aba in listar_abas(HOST))
         assert "sgd" not in juntos["valores"]
         with pytest.raises(ValueError, match="processos diferentes"):
             api.ler("chrome", [por_numero["0000789-00.2026.8.27.0000"], decisao_html.id])

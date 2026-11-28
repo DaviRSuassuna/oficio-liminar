@@ -9,7 +9,7 @@ from playwright.sync_api import Error, TimeoutError as PlaywrightTimeout, sync_p
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
-from .extracao import classificar_texto_pdf, extrair_sgd, identificar_autos, ler_aviso_sgd
+from .extracao import classificar_texto_pdf, extrair_sgd, identificar_autos, ler_aviso_sgd, ler_numeros_sgd
 
 
 CDP_URL = "http://127.0.0.1:9222"
@@ -292,7 +292,10 @@ def ler_sgd(pagina):
             valor: limpar(campo.tagName === 'SELECT' ? campo.selectedOptions[0]?.text : campo.value),
         })).filter(campo => campo.valor);
     }""")
-    return extrair_sgd(campos)
+    # Telas depois do cadastro mostram o nº do documento e a identificação no texto.
+    numeros = ler_numeros_sgd(texto_da_aba(pagina))
+    numeros.pop("conferir", None)
+    return numeros or extrair_sgd(campos)
 
 
 def texto_dialogo_sgd(dialogo, host):
@@ -411,6 +414,15 @@ def ler_processo(host=E_PROC_HOST, aba=None):
             )
             evento = eventos[indice][1] if eventos[indice] else None
 
+            abertas = set(pagina.context.pages)
+            ja_aberta = next(
+                (outra for outra in abertas
+                 if eh_decisao(outra, host) and evento
+                 and re.match(rf"\s*Evento {evento}\b", outra.title() or "")),
+                None,
+            )
+            if ja_aberta is not None:
+                return texto_pagina, dados_dom, texto_da_aba(ja_aberta), evento
             with pagina.expect_popup(timeout=12000) as popup:
                 decisoes.nth(indice).click(timeout=5000)
             decisao = popup.value
@@ -418,7 +430,9 @@ def ler_processo(host=E_PROC_HOST, aba=None):
                 decisao.wait_for_load_state("domcontentloaded", timeout=12000)
                 texto_decisao = decisao.locator("body").inner_text(timeout=5000)
             finally:
-                decisao.close()
+                # O eproc pode reaproveitar a aba da decisão que o usuário já deixou aberta.
+                if decisao not in abertas:
+                    decisao.close()
             return texto_pagina, dados_dom, texto_decisao, evento
         except Error:
             raise RuntimeError("Não foi possível ler o processo ou abrir a decisão no eproc.") from None
