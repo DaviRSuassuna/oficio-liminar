@@ -51,7 +51,7 @@ Os áudios da conversa não vieram na exportação.
 | X6 | Primeira versão parte da lógica do script do JP, corrigida, e cobre só este ofício | Davi, 26/11 |
 | X8 | Objetivo atual: protótipo | Davi, 27/11 |
 | X9 | Saída: botão para o usuário escolher a pasta onde salvar o .docx | Davi, 27/11 |
-| X10 | Nº do ofício, SGD e data do cabeçalho continuam manuais | Davi, 27/11 |
+| X10 | Nº do ofício, final do SGD e data são digitados na janela e o programa preenche o cabeçalho (ano vem da data; data por extenso). Substitui a decisão anterior de deixar manual | Davi, 27/11 |
 | X11 | Autor pessoa jurídica: o texto troca "CPF" por "CNPJ" | Davi, 27/11 |
 | X12 | Protótipo transcreve o dispositivo inteiro (até antes de "<Cidade>-TO, data certificada"), editável na janela. Ajustar quando o JP responder | Davi, 27/11 (padrão provisório) |
 | X13 | Classe da ação fica fora do protótipo (o modelo não tem o campo) | Davi, 27/11 (padrão provisório) |
