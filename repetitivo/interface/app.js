@@ -5,7 +5,7 @@ const cabecalho = ["numero_oficio", "sgd", "data"];
 const estado = {
   modelos: [], modelo: null, abas: [], selecionadas: new Set(), pdf: null, origem: "chrome",
   rotulos: {}, valores: {}, previa: [], usados: [], nomeados: false,
-  campo: null, ocupado: false, atualizando: false
+  campo: null, ocupado: false, atualizando: false, versaoAviso: 0
 };
 const vazio = valor => !valor || ["", "PREENCHER"].includes(valor.trim());
 const arquivo = caminho => caminho.split(/[\\/]/).pop();
@@ -123,7 +123,7 @@ const TIPOS_ABA = {
   processo: { icone: "⚖", descricao: "Página do processo: juízo, autos, chave, autor" },
   decisao: { icone: "§", descricao: "Decisão do eproc: classe, dispositivo, UC" },
   pdf: { icone: "▤", descricao: "PDF aberto no Chrome" },
-  sgd: { icone: "✉", descricao: "SGD: nº do ofício e nº SGD" },
+  sgd: { icone: "✉", descricao: "SGD: sugestão de nº do ofício" },
 };
 const abaUtil = aba => Boolean(tipoAba(aba));
 const abasSelecionadas = () => estado.abas.filter(aba => estado.selecionadas.has(aba.id));
@@ -437,6 +437,36 @@ function mostrarRevisao(revisao) {
   for (const id of ["abrir-pasta", "gerenciar"]) $(id).hidden = revisao;
 }
 
+function mostrarAvisoSGD(aviso) {
+  $("aviso-sgd").hidden = !aviso.versao ||
+    !estado.usados.some(campo => campo === "numero_oficio" || campo === "sgd");
+  const lista = $("conferir-sgd");
+  const avisos = aviso.conferir || [];
+  if (lista.textContent !== avisos.join("")) {
+    lista.replaceChildren(...avisos.map(texto => elemento("li", "", texto)));
+  }
+  lista.hidden = !avisos.length;
+}
+
+async function atualizarAvisoSGD() {
+  try {
+    if (!$("revisao").hidden && !estado.ocupado) {
+      const data = estado.valores.data;
+      const ano = /^\d{2}\/\d{2}\/(\d{4})$/.exec(data?.trim())?.[1] || null;
+      const aviso = await api().ultimo_aviso_sgd(ano);
+      if (!$("revisao").hidden && !estado.ocupado && data === estado.valores.data) {
+        if (aviso.versao > estado.versaoAviso) {
+          estado.versaoAviso = aviso.versao;
+          for (const campo of ["numero_oficio", "sgd"]) alterarCampo(campo, aviso[campo]);
+        }
+        mostrarAvisoSGD(aviso);
+      }
+    }
+  } finally {
+    setTimeout(atualizarAvisoSGD, 3000);
+  }
+}
+
 async function ler(releitura, outroPDF = false) {
   if (estado.ocupado) return;
   estado.ocupado = true;
@@ -457,7 +487,7 @@ async function ler(releitura, outroPDF = false) {
     if (releitura) {
       preenchidos = [];
       for (const [campo, valor] of Object.entries(resultado.valores)) {
-        // O SGD é a fonte do nº do ofício e do nº SGD: substitui a sugestão automática.
+        if (estado.versaoAviso && ["numero_oficio", "sgd"].includes(campo)) continue;
         if (!vazio(estado.valores[campo]) && !cabecalho.includes(campo)) continue;
         if (estado.valores[campo] === valor) continue;
         alterarCampo(campo, valor);
@@ -472,6 +502,9 @@ async function ler(releitura, outroPDF = false) {
       estado.usados = previa.campos;
       estado.nomeados = previa.nomeados;
       estado.valores = { ...resultado.sugestoes, ...resultado.valores };
+      const aviso = resultado.aviso_sgd || {};
+      estado.versaoAviso = aviso.versao || 0;
+      mostrarAvisoSGD(aviso);
       estado.campo = null;
       for (const campo of cabecalho) {
         $(campo).closest("label").hidden = !estado.usados.includes(campo);
@@ -586,6 +619,7 @@ window.addEventListener("pywebviewready", () => executar(async () => {
   estado.modelo = estado.modelos[0] || null;
   estado.rotulos = inicio.rotulos;
   mostrarModelos();
+  atualizarAvisoSGD();
   await atualizarAbas();
   if (inicio.aviso) status(inicio.aviso, true);
 }), { once: true });

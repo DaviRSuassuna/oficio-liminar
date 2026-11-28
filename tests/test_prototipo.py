@@ -227,7 +227,7 @@ def test_decisao_html_traz_classe_juizo_e_ordinal_sem_simbolo():
     assert campos["evento"] == "10"
 
 
-def test_sgd_traz_numero_do_oficio_e_final_do_sgd():
+def test_cadastro_sgd_traz_apenas_sugestao_de_numero_do_oficio():
     from repetitivo.extracao import extrair_sgd
 
     campos = [
@@ -235,8 +235,36 @@ def test_sgd_traz_numero_do_oficio_e_final_do_sgd():
         {"rotulo": "REFERÊNCIA:", "valor": "2026/09069/000045"},
         {"rotulo": "IDENTIFICAÇÃO:*", "valor": "00123/2026/GAB - GERAL"},
     ]
-    assert extrair_sgd(campos) == {"numero_oficio": "00123", "sgd": "000045"}
+    assert extrair_sgd(campos) == {"numero_oficio": "00123"}
     assert extrair_sgd([]) == {}
+
+
+def test_ler_aviso_sgd():
+    from repetitivo.extracao import ler_aviso_sgd
+
+    aviso = (
+        "O DOCUMENTO 2026/09069/078484 FOI INCLUÍDO COM SUCESSO. "
+        "NÚMERO DE IDENTIFICAÇÃO AUTOMÁTICA: 4556/2026/SFT "
+        "A CARGA DO MESMO ENCONTRA-SE NA UNIDADE SFT."
+    )
+    esperado = {
+        "numero_oficio": "4556",
+        "sgd": "078484",
+        "conferir": ["Unidade da identificação no aviso é SFT. O modelo usa GAB."],
+    }
+    assert ler_aviso_sgd(aviso, 2026) == esperado
+    assert ler_aviso_sgd("\n " + aviso.replace(" ", " \n\t").replace("/", " / "), "2026") == esperado
+    divergente = aviso.replace("2026/09069", "2025/01234").replace("4556/2026", "4556/2024")
+    assert ler_aviso_sgd(divergente, 2026) == {
+        **esperado,
+        "conferir": [
+            "Ano do campo SGD no aviso é 2025. A data do ofício indica 2026.",
+            "Ano do campo identificação automática no aviso é 2024. A data do ofício indica 2026.",
+            "Órgão do SGD no aviso é 01234. O modelo usa 09069.",
+            *esperado["conferir"],
+        ],
+    }
+    assert ler_aviso_sgd("2026/09069/000045 · 00123/2026/GAB") == {}
 
 
 def test_abas_de_processos_diferentes_sao_recusadas():

@@ -2,13 +2,14 @@ import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 from io import BytesIO
+from threading import Event, Thread
 from urllib.parse import parse_qs, urlsplit
 
-from playwright.sync_api import Error, sync_playwright
+from playwright.sync_api import Error, TimeoutError as PlaywrightTimeout, sync_playwright
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
-from .extracao import classificar_texto_pdf, extrair_sgd, identificar_autos
+from .extracao import classificar_texto_pdf, extrair_sgd, identificar_autos, ler_aviso_sgd
 
 
 CDP_URL = "http://127.0.0.1:9222"
@@ -170,7 +171,7 @@ def ler_pdf(pagina, url):
 
 
 def listar_abas(host=E_PROC_HOST):
-    with conectar_chrome() as navegador:
+    with conectar_chrome(host) as navegador:
         paginas = [pagina for contexto in navegador.contexts for pagina in contexto.pages]
         try:
             pdfs = {pagina for pagina in paginas if url_do_pdf(pagina)}
@@ -271,7 +272,7 @@ def ler_decisao(pagina):
 
 
 def ler_sgd(pagina):
-    # Os números do SGD ficam em campos de formulário, que não aparecem no innerText.
+    # A sugestão do nº do ofício fica no valor do campo, fora do innerText.
     campos = pagina.evaluate(r"""() => {
         const limpar = valor => (valor || '').replace(/\s+/g, ' ').trim();
         const rotulo = campo => {
@@ -291,22 +292,87 @@ def ler_sgd(pagina):
             valor: limpar(campo.tagName === 'SELECT' ? campo.selectedOptions[0]?.text : campo.value),
         })).filter(campo => campo.valor);
     }""")
-    return extrair_sgd(campos, texto_da_aba(pagina))
+    return extrair_sgd(campos)
+
+
+def texto_dialogo_sgd(dialogo, host):
+    pagina = dialogo.page
+    if dialogo.type == "alert" and pagina is not None and eh_sgd(pagina, host):
+        return dialogo.message
+    return ""
+
+
+class ObservadorSGD:
+    def __init__(self, host=E_PROC_HOST):
+        self._host = host
+        self._parar = Event()
+        self.conectado = Event()
+        self._thread = Thread(target=self._observar, daemon=True)
+        self._ultimo = (0, "")
+
+    def iniciar(self):
+        self._thread.start()
+
+    def parar(self):
+        self._parar.set()
+        self._thread.join(timeout=6)
+
+    def ultimo_aviso(self, ano_esperado=None):
+        versao, texto = self._ultimo
+        if texto:
+            return {"versao": versao, **ler_aviso_sgd(texto, ano_esperado)}
+        return {}
+
+    def _receber(self, dialogo):
+        texto = texto_dialogo_sgd(dialogo, self._host)
+        if ler_aviso_sgd(texto):
+            self._ultimo = (self._ultimo[0] + 1, texto)
+
+    def _observar(self):
+        while not self._parar.is_set():
+            try:
+                with sync_playwright() as playwright:
+                    navegador = playwright.chromium.connect_over_cdp(CDP_URL, timeout=5000, no_defaults=True)
+                    # O ouvinte do contexto também cobre abas abertas depois da conexão.
+                    contexto = navegador.contexts[0]
+                    contexto.on("dialog", self._receber)
+                    self.conectado.set()
+                    while navegador.is_connected() and not self._parar.is_set():
+                        try:
+                            contexto.wait_for_event("close", timeout=1000)
+                        except PlaywrightTimeout:
+                            pass
+            except Error:
+                pass
+            finally:
+                self.conectado.clear()
+            self._parar.wait(3)
 
 
 @contextmanager
-def conectar_chrome():
+def conectar_chrome(host=E_PROC_HOST):
+    def preservar_aviso(dialogo):
+        if ler_aviso_sgd(texto_dialogo_sgd(dialogo, host)):
+            return
+        if dialogo.type == "beforeunload":
+            dialogo.accept()
+        else:
+            dialogo.dismiss()
+
     with sync_playwright() as playwright:
         try:
             navegador = playwright.chromium.connect_over_cdp(CDP_URL, timeout=5000)
         except Error as erro:
             raise RuntimeError("O Chrome eproc não está aberto. Clique em Abrir Chrome eproc.") from erro
 
+        # Uma segunda conexão Playwright também pode fechar o aviso automaticamente.
+        for contexto in navegador.contexts:
+            contexto.on("dialog", preservar_aviso)
         yield navegador
 
 
 def ler_processo(host=E_PROC_HOST, aba=None):
-    with conectar_chrome() as navegador:
+    with conectar_chrome(host) as navegador:
         try:
             paginas = [pagina for contexto in navegador.contexts for pagina in contexto.pages]
             if aba is None:

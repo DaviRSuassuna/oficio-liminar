@@ -33,7 +33,8 @@ Os áudios da conversa não vieram na exportação.
 | D8 | Unidade consumidora | Na decisão, "unidade consumidora nº NNN.NNN.NNN-NN" | decisao, chat 27/11 09:52 |
 | D9 | Campo não encontrado fica "PREENCHER", para o JP completar | modelo, ref:313-324 |
 | D10 | A decisão aberta em HTML no Chrome (`acessar_documento`, aba "Evento N - DECDESPA1") é lida como fonte própria: juízo, classe, autos, autor, dispositivo, UC e evento | Davi 28/11 (foto da tela) |
-| D11 | Tela "Incluir Documentos" do SGD (`sgd.to.gov.br`): o campo IDENTIFICAÇÃO ("NNNNN/AAAA/GAB - GERAL") dá o nº do ofício; um número no formato AAAA/NNNNN/N na tela dá o final do SGD. A posição do nº SGD ainda precisa ser confirmada | Davi 28/11 (foto da tela), provisório |
+| D11 | Após salvar no SGD, o aviso nativo de inclusão informa o nº do ofício (dígitos antes da primeira barra de IDENTIFICAÇÃO AUTOMÁTICA) e o final do nº SGD (dígitos após a última barra do número do documento). No cadastro, IDENTIFICAÇÃO fornece apenas uma sugestão para o nº do ofício e REFERÊNCIA vem vazia. | Davi, 28/11 (foto do aviso) |
+| D12 | Na conferência, o programa avisa quando o ano do SGD ou da identificação difere do ano da data do ofício, quando o órgão difere de 09069 ou quando a unidade da identificação difere de GAB. As divergências não bloqueiam a geração. | Davi, 28/11 (foto do aviso) |
 
 ## Modelo do ofício
 | # | Regra | Fonte |
@@ -60,7 +61,7 @@ Os áudios da conversa não vieram na exportação.
 | X13 | O segundo marcador do modelo, antes lido como comarca, recebe a classe da ação. A comarca deixa de ser campo; a cidade fica dentro do juízo. Substitui a decisão de 27/11 | Davi, 28/11 |
 | X14 | Chave do processo: o protótipo tenta o clique no ícone, como o script do JP. Se falhar, o campo fica "PREENCHER" e editável | Davi, 27/11 (padrão provisório) |
 | X7 | Testes usam os arquivos de `dados-reais/`, nunca versionados | Davi, 26/11 e 27/11 |
-| X15 | Na tela inicial o usuário marca várias abas do Chrome ao mesmo tempo (processo, decisão, PDF, SGD). O programa lê cada uma e junta os campos; o primeiro valor encontrado vale, e o nº do ofício e o nº SGD lidos do SGD substituem a sugestão automática. Abas com autos diferentes são recusadas | Davi, 28/11 |
+| X15 | Na tela inicial o usuário marca várias abas do Chrome ao mesmo tempo (processo, decisão, PDF, SGD). O programa lê cada uma e junta os campos. Para os números do cabeçalho, vale primeiro o aviso do SGD, depois a sugestão da tela de cadastro para o nº do ofício e, por fim, a sugestão automática. Abas com autos diferentes são recusadas. | Davi, 28/11 |
 
 ## Dúvidas
 Perguntar ao JP: 1 e 7 (provisórios em X12 e X14).

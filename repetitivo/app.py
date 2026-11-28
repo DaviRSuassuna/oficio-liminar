@@ -118,6 +118,7 @@ class API:
         self._config = config
         self._simulador = simulador
         self._host = HOST if simulador else eproc.E_PROC_HOST
+        self._observador_sgd = eproc.ObservadorSGD(self._host)
         self._janela = None
         self._pdf = None
         self._ultimo_destino = None
@@ -234,6 +235,9 @@ class API:
             raise ValueError("O PDF não contém texto pesquisável.")
         return {"valores": campos_para_preencher(atuais, extrair_campos(*leitura))}
 
+    def ultimo_aviso_sgd(self, ano_esperado=None):
+        return self._observador_sgd.ultimo_aviso(ano_esperado)
+
     def ler(self, origem, aba, atuais=None):
         if origem == "pdf":
             if self._pdf is None:
@@ -250,8 +254,12 @@ class API:
             lidos = juntar_leituras(
                 extrair_campos(*eproc.ler_processo(host=self._host, aba=item)) for item in abas
             )
+        sugestoes = self._config.sugestoes()
+        aviso = self.ultimo_aviso_sgd(sugestoes["data"][-4:])
+        if aviso:
+            lidos.update(numero_oficio=aviso["numero_oficio"], sgd=aviso["sgd"])
         atualizados = campos_para_preencher(atuais or dict.fromkeys(oficio.CAMPOS, ""), lidos)
-        return {"valores": atualizados, "sugestoes": self._config.sugestoes()}
+        return {"valores": atualizados, "sugestoes": sugestoes, "aviso_sgd": aviso}
 
     def previa(self, caminho):
         modelo = self._modelo(caminho)
@@ -335,7 +343,11 @@ def main():
         TITULO, str(pagina), js_api=api, width=1280, height=810, min_size=(760, 620)
     )
     api._janela.events.before_show += aplicar_icone
-    webview.start(gui="edgechromium")
+    api._observador_sgd.iniciar()
+    try:
+        webview.start(gui="edgechromium")
+    finally:
+        api._observador_sgd.parar()
 
 
 if __name__ == "__main__":

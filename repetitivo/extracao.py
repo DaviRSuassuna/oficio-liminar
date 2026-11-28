@@ -167,26 +167,38 @@ def classificar_texto_pdf(texto, titulo):
     return "", dados, texto, numero_evento
 
 
-def extrair_sgd(campos, texto=""):
-    """Número do ofício e final do SGD a partir dos campos da tela do SGD.
-
-    campos: lista de {"rotulo", "valor"} dos campos de formulário da página.
-    """
-    dados = {}
+def extrair_sgd(campos):
+    """Sugestão de número do ofício na tela de cadastro do SGD."""
     for campo in campos:
         rotulo, valor = campo.get("rotulo") or "", campo.get("valor") or ""
         # "IDENTIFICAÇÃO: 18407/2026/GAB - GERAL" -> ofício nº 18407.
         if re.search(r"(?i)identifica[cç][aã]o", rotulo):
             numero = re.match(r"\s*(\d+)\s*/\s*\d{4}\b", valor)
             if numero:
-                dados["numero_oficio"] = numero[1]
-                break
-    # Número SGD no formato ano/órgão/sequencial, como 2026/09069/123.
-    valores = " ".join(campo.get("valor") or "" for campo in campos)
-    sgd = re.search(r"\b\d{4}/\d{5}/(\d+)\b", f"{valores}\n{texto or ''}")
-    if sgd:
-        dados["sgd"] = sgd[1]
-    return dados
+                return {"numero_oficio": numero[1]}
+    return {}
+
+
+def ler_aviso_sgd(texto, ano_esperado=None):
+    aviso = re.match(
+        r"O DOCUMENTO (\d{4})\s*/\s*(\d{5})\s*/\s*(\d+) FOI INCLUÍDO COM SUCESSO\."
+        r"\s*NÚMERO DE IDENTIFICAÇÃO AUTOMÁTICA:\s*(\d+)\s*/\s*(\d{4})\s*/\s*([A-Z0-9-]+)\b",
+        " ".join(texto.split()),
+        re.IGNORECASE,
+    )
+    if not aviso:
+        return {}
+    ano_sgd, orgao, sgd, numero_oficio, ano_oficio, unidade = aviso.groups()
+    conferir = []
+    if ano_esperado is not None:
+        for rotulo, ano in (("SGD", ano_sgd), ("identificação automática", ano_oficio)):
+            if ano != str(ano_esperado):
+                conferir.append(f"Ano do campo {rotulo} no aviso é {ano}. A data do ofício indica {ano_esperado}.")
+    if orgao != "09069":
+        conferir.append(f"Órgão do SGD no aviso é {orgao}. O modelo usa 09069.")
+    if unidade.upper() != "GAB":
+        conferir.append(f"Unidade da identificação no aviso é {unidade}. O modelo usa GAB.")
+    return {"numero_oficio": numero_oficio, "sgd": sgd, "conferir": conferir}
 
 
 def identificar_evento_decisao(texto):
