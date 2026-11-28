@@ -98,3 +98,7 @@ Estrutura do modelo real (parágrafos e trechos):
 - A leitura reaproveita a extração e a classificação de PDF das abas. A releitura preenche os campos pendentes e preserva as edições. A geração mantém o nome padrão, pede confirmação para substituir um arquivo e oferece abrir o ofício ou a pasta.
 - O menu permite alterar a pasta e criar atalhos. O botão Abrir Chrome eproc usa o mesmo perfil do atalho e verifica a porta 9222 antes de abrir. A primeira execução do executável pergunta se deve criar os atalhos.
 - `python -m repetitivo.app` e `--simulador` continuam disponíveis. `python scripts/empacotar.py` cria `dist/Oficio Liminar.zip` com a distribuição onedir, a interface, os recursos e o driver do Playwright.
+
+## Ajustes de 28/11 (Davi)
+- Pacote é um único `dist/Oficio Liminar.exe` (PyInstaller onefile), sem zip. Só Windows por enquanto.
+- Sem atalho "Chrome eproc" na Área de Trabalho: o Chrome especial abre só pelo botão "Abrir Chrome eproc" do programa, já na página do eproc 1º grau. A primeira execução oferece apenas os atalhos do programa (Área de Trabalho e Menu Iniciar).

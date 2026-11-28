@@ -156,7 +156,7 @@ async function atualizarAbas() {
     estado.abas = [];
     estado.aba = null;
     const mensagem = erro.message || "";
-    $("ajuda-chrome").textContent = mensagem.includes("atalho Chrome eproc") ?
+    $("ajuda-chrome").textContent = mensagem.includes("Chrome eproc não está aberto") ?
       "Clique em Abrir Chrome eproc, abra o processo e depois clique em Atualizar." :
       mensagem || "Não foi possível listar as abas do Chrome.";
   } finally {
@@ -497,7 +497,6 @@ ligarAcao("abrir-pasta", () => api().abrir_pasta());
 ligarAcao("abrir-pasta-gerado", () => api().abrir_pasta());
 ligarAcao("abrir-oficio", () => api().abrir_oficio());
 ligarAcao("atalhos-programa", () => api().criar_atalhos_programa(), true);
-ligarAcao("atalho-chrome", () => api().criar_atalho_chrome(), true);
 
 async function escolherPasta() {
   const pasta = await api().escolher_pasta();

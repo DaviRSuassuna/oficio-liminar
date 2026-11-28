@@ -213,7 +213,7 @@ def conectar_chrome():
         try:
             navegador = playwright.chromium.connect_over_cdp(CDP_URL, timeout=5000)
         except Error as erro:
-            raise RuntimeError("Abra o Chrome pelo atalho Chrome eproc") from erro
+            raise RuntimeError("O Chrome eproc não está aberto. Clique em Abrir Chrome eproc.") from erro
 
         yield navegador
 

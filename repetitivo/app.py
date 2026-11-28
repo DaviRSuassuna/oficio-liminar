@@ -17,6 +17,7 @@ from .simulador import HOST
 
 
 TITULO = "Ofício de Liminar"
+URL_EPROC = f"https://{eproc.E_PROC_HOST}/eprocV2_prod_1grau/"
 ERROS_MODELO = (PackageNotFoundError, BadZipFile, XMLSyntaxError, OSError, KeyError)
 DADOS_OFICIO = {"numero_oficio": "Nº do ofício", "sgd": "Nº SGD", "data": "Data"}
 
@@ -106,20 +107,15 @@ class API:
     def iniciar(self):
         if getattr(sys, "frozen", False) and "atalhos_primeira_execucao" not in self._config.dados:
             aceitar = self._janela.create_confirmation_dialog(
-                TITULO, "Criar atalhos do programa na Área de Trabalho e no Menu Iniciar, "
-                "e o atalho Chrome eproc na Área de Trabalho?"
+                TITULO, "Criar atalhos do programa na Área de Trabalho e no Menu Iniciar?"
             )
             self._config.dados["atalhos_primeira_execucao"] = aceitar
             self._config.salvar()
             if aceitar:
-                avisos = []
-                for criar in (atalho.criar_atalho_programa, atalho.criar_atalho):
-                    try:
-                        criar()
-                    except RuntimeError as erro:
-                        avisos.append(str(erro))
-                if avisos:
-                    self._config.aviso = " ".join(avisos)
+                try:
+                    atalho.criar_atalho_programa()
+                except RuntimeError as erro:
+                    self._config.aviso = str(erro)
         return {
             "simulador": self._simulador, "modelos": self._config.modelos,
             "rotulos": DADOS_OFICIO | oficio.CAMPOS, "aviso": self._config.aviso,
@@ -162,11 +158,7 @@ class API:
         return [asdict(aba) for aba in eproc.listar_abas(self._host)]
 
     def abrir_chrome(self):
-        return atalho.abrir_chrome()
-
-    def criar_atalho_chrome(self):
-        atalho.criar_atalho()
-        return "Atalho Chrome eproc criado na Área de Trabalho."
+        return atalho.abrir_chrome(None if self._simulador else URL_EPROC)
 
     def criar_atalhos_programa(self):
         atalho.criar_atalho_programa()

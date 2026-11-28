@@ -8,7 +8,7 @@ from urllib.request import urlopen
 import pytest
 from docx import Document
 
-from repetitivo.atalho import comando_atalho, comando_atalho_programa, localizar_chrome
+from repetitivo.atalho import comando_atalho_programa, localizar_chrome
 from repetitivo import eproc
 from repetitivo.eproc import conectar_chrome, ler_processo, listar_abas
 from repetitivo.extracao import extrair_campos
@@ -56,16 +56,6 @@ def abrir_chrome(executavel, url, perfil, monkeypatch):
         except subprocess.TimeoutExpired:
             processo.kill()
             processo.wait()
-
-
-def test_comando_atalho(tmp_path):
-    chrome = tmp_path / "Google Chrome" / "chrome.exe"
-    perfil = tmp_path / "Repetitivo" / "chrome-eproc"
-    comando = comando_atalho(chrome, perfil)
-    assert comando[0] == "powershell.exe"
-    assert "Chrome eproc.lnk" in comando[-1]
-    assert f"$atalho.TargetPath = '{chrome}'" in comando[-1]
-    assert f'--remote-debugging-port=9222 --user-data-dir="{perfil}"' in comando[-1]
 
 
 def test_comando_atalho_programa(tmp_path):

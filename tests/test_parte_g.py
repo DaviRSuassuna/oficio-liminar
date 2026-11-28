@@ -128,7 +128,7 @@ def test_comando_abrir_chrome(tmp_path):
     assert atalho.comando_abrir_chrome(chrome, perfil) == [
         str(chrome), "--remote-debugging-port=9222", f"--user-data-dir={perfil}",
     ]
-    assert f'--remote-debugging-port=9222 --user-data-dir="{perfil}"' in atalho.comando_atalho(chrome, perfil)[-1]
+    assert atalho.comando_abrir_chrome(chrome, perfil, "https://exemplo.test/")[-1] == "https://exemplo.test/"
 
 
 def test_pagina_em_pdf_traz_autor_e_evento():

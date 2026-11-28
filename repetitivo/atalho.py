@@ -24,14 +24,8 @@ def argumentos_chrome(perfil):
     return ["--remote-debugging-port=9222", f"--user-data-dir={perfil}"]
 
 
-def comando_abrir_chrome(chrome, perfil):
-    return [str(chrome), *argumentos_chrome(perfil)]
-
-
-def comando_atalho(chrome, perfil):
-    porta, perfil_arg = argumentos_chrome(perfil)
-    prefixo, caminho = perfil_arg.split("=", 1)
-    return comando_windows("Chrome eproc", chrome, f'{porta} {prefixo}="{caminho}"')
+def comando_abrir_chrome(chrome, perfil, url=None):
+    return [str(chrome), *argumentos_chrome(perfil), *([url] if url else [])]
 
 
 def comando_atalho_programa(raiz=RAIZ, *, menu_iniciar=False):
@@ -82,17 +76,13 @@ def chrome_e_perfil():
     return chrome, perfil
 
 
-def abrir_chrome():
+def abrir_chrome(url=None):
     try:
         with urlopen("http://127.0.0.1:9222/json/version", timeout=1):
             return "O Chrome eproc já está aberto."
     except (URLError, TimeoutError):
-        subprocess.Popen(comando_abrir_chrome(*chrome_e_perfil()))
-    return "Chrome eproc aberto. Abra o processo e clique em Atualizar."
-
-
-def criar_atalho():
-    executar_comando(comando_atalho(*chrome_e_perfil()), "Chrome eproc")
+        subprocess.Popen(comando_abrir_chrome(*chrome_e_perfil(), url))
+    return "Chrome eproc aberto. Faça login, abra o processo e clique em Atualizar."
 
 
 def criar_atalho_programa():
@@ -108,14 +98,3 @@ def executar_comando(comando, nome):
     except (OSError, subprocess.CalledProcessError) as erro:
         raise RuntimeError(f"Não foi possível criar o atalho {nome}.") from erro
 
-
-def main():
-    try:
-        criar_atalho()
-    except RuntimeError as erro:
-        raise SystemExit(str(erro)) from None
-    print("Atalho Chrome eproc criado na Área de Trabalho.")
-
-
-if __name__ == "__main__":
-    main()
