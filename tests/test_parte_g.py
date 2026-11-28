@@ -1,0 +1,190 @@
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import pytest
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+from repetitivo import atalho, eproc, oficio
+from repetitivo.app import API, Configuracao, campo_vazio
+from repetitivo.simulador import PAGINAS, PRIMEIRO_PROCESSO
+
+
+def modelo_word(caminho, quantidade=9):
+    documento = Document()
+    documento.add_paragraph("OFÍCIO Nº xx/2026-GAB/PGE")
+    documento.add_paragraph("SGD Nº 2026/09069/xx")
+    documento.add_paragraph("Palmas, 10 de novembro de 2026.")
+    for indice in range(quantidade):
+        paragrafo = documento.add_paragraph()
+        paragrafo.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        paragrafo.add_run("CPF " if indice == 5 else "Rótulo ")
+        run = paragrafo.add_run("PREENCHER")
+        run.bold = True
+        run.italic = indice == 0
+    documento.save(caminho)
+
+
+def test_lista_migra_modelo_sem_duplicar_e_remove_sem_apagar(tmp_path):
+    caminho = tmp_path / "Modelo fictício.docx"
+    modelo_word(caminho)
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"modelo": str(caminho), "pasta": "saida"}), encoding="utf-8")
+    configuracao = Configuracao(config)
+    api = API(configuracao)
+    assert [modelo["nome"] for modelo in api.iniciar()["modelos"]] == ["Modelo fictício"]
+    assert configuracao.incluir_modelo(str(caminho)) is configuracao.modelos[0]
+    api.renomear_modelo(str(caminho), "Modelo revisado")
+    relido = Configuracao(config)
+    assert "modelo" not in relido.dados
+    assert relido.dados["pasta"] == "saida"
+    assert relido.modelos[0]["nome"] == "Modelo revisado"
+    API(relido).remover_modelo(str(caminho))
+    assert Configuracao(config).modelos == []
+    assert caminho.exists()
+
+
+def test_adicionar_modelo_valida_marcadores(tmp_path):
+    valido, invalido = tmp_path / "valido.docx", tmp_path / "invalido.docx"
+    modelo_word(valido)
+    modelo_word(invalido, quantidade=8)
+    api = API(Configuracao(tmp_path / "config.json"))
+    escolhas = iter([(str(invalido),), (str(valido),), None])
+    api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: next(escolhas))
+    with pytest.raises(ValueError, match="exatamente 9"):
+        api.adicionar_modelo()
+    assert api.iniciar()["modelos"] == []
+    assert api.adicionar_modelo()["nome"] == "valido"
+    assert api.adicionar_modelo() is None
+    assert len(api.iniciar()["modelos"]) == 1
+
+
+def test_previa_retem_formatacao_e_mapeia_campos(tmp_path):
+    caminho = tmp_path / "modelo.docx"
+    modelo_word(caminho)
+    previa = oficio.previa(caminho)
+    trechos = [trecho for paragrafo in previa for trecho in paragrafo["trechos"]]
+    campos = [trecho["campo"] for trecho in trechos if "campo" in trecho]
+    assert campos[:5] == ["numero_oficio", "ano", "ano", "sgd", "data"]
+    assert [campo for campo in campos[5:] if campo != "tipo_documento"] == list(oficio.CAMPOS)
+    assert "tipo_documento" in campos
+    assert previa[3]["alinhamento"] == "right"
+    assert previa[3]["trechos"][-1] == {"campo": "juizo", "negrito": True, "italico": True}
+    valores = {"juizo": "Juízo fictício", "chave": "PREENCHER"}
+    assert [campo for campo in campos if not campo_vazio(valores.get(campo, ""))] == ["juizo"]
+    assert campo_vazio(valores["chave"])
+
+
+def test_importar_pdf_e_reler_da_mesma_origem(tmp_path):
+    pdf = PAGINAS / f"decisao-10-{PRIMEIRO_PROCESSO}.pdf"
+    api = API(Configuracao(tmp_path / "config.json"), simulador=True)
+    api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: (str(pdf),))
+    dados = api.importar_pdf()
+    assert dados["nome"] == pdf.name
+    assert dados["tamanho"] == pdf.stat().st_size
+    assert dados["paginas"] > 0
+    assert dados["pesquisavel"]
+    valores = api.ler("pdf", None)["valores"]
+    assert valores["evento"] == "10"
+    assert valores["autos"] == "0000456-00.2026.8.27.0000"
+    assert valores["dispositivo"].startswith("Ante o exposto")
+
+
+@pytest.mark.parametrize("origem", ["chrome", "pdf"])
+def test_outro_pdf_completa_pendencias_e_preserva_origem(origem, tmp_path, monkeypatch):
+    from pypdf import PdfWriter
+
+    pagina = (Path(__file__).parent / "fixtures/processo.txt").read_text(encoding="utf-8")
+    monkeypatch.setattr(eproc, "ler_processo", lambda **_: (pagina, {}, "", None))
+    decisao = PAGINAS / f"decisao-10-{PRIMEIRO_PROCESSO}.pdf"
+    principal = tmp_path / "processo.pdf"
+    principal.touch()
+    ler_pdf_local = eproc.ler_pdf_local
+
+    def ler_pdf(caminho):
+        if caminho == principal:
+            return {"pesquisavel": True}, (pagina, {}, "", None)
+        return ler_pdf_local(caminho)
+
+    monkeypatch.setattr(eproc, "ler_pdf_local", ler_pdf)
+    vazio = tmp_path / "vazio.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    writer.write(vazio)
+    escolhas = iter(([str(principal)] if origem == "pdf" else []) + [str(decisao), str(vazio)])
+    api = API(Configuracao(None), simulador=True)
+    api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: (next(escolhas),))
+    if origem == "pdf":
+        api.importar_pdf()
+    lidos = api.ler(origem, "aba")["valores"]
+    assert lidos["autos"] == "0000001-00.2026.8.27.0001"
+    atuais = dict.fromkeys(oficio.CAMPOS, "") | lidos | {
+        "autor": "Autor fictício revisado", "dispositivo": oficio.MARCADOR,
+    }
+    novos = api.ler_outro_pdf(atuais)["valores"]
+    assert novos["dispositivo"].startswith("Ante o exposto")
+    assert novos["uc"] == "000.000.010-00"
+    assert (atuais | novos)["autor"] == "Autor fictício revisado"
+    assert (atuais | novos)["autos"] == lidos["autos"]
+    with pytest.raises(ValueError, match="não contém texto pesquisável"):
+        api.ler_outro_pdf(atuais)
+    assert api.ler(origem, "aba")["valores"] == lidos
+
+
+def test_pdf_sem_texto_exibe_metadados(tmp_path):
+    from pypdf import PdfWriter
+
+    pdf = tmp_path / "vazio.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    writer.write(pdf)
+    dados, leitura = eproc.ler_pdf_local(pdf)
+    assert dados["paginas"] == 1
+    assert not dados["pesquisavel"]
+    assert leitura is None
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+@pytest.mark.parametrize("menu_iniciar", [False, True])
+def test_atalhos_do_programa(tmp_path, monkeypatch, frozen, menu_iniciar):
+    exe = tmp_path / "Oficio Liminar.exe"
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    script = atalho.comando_atalho_programa(tmp_path, menu_iniciar=menu_iniciar)[-1]
+    if menu_iniciar:
+        assert r"Microsoft\Windows\Start Menu\Programs" in script
+    else:
+        assert "DesktopDirectory" in script
+    destino = exe if frozen else tmp_path / ".venv" / "Scripts" / "pythonw.exe"
+    assert f"$atalho.TargetPath = '{destino}'" in script
+    argumentos = "" if frozen else "-m repetitivo.app"
+    assert f"$atalho.Arguments = '{argumentos}'" in script
+
+
+def test_comando_abrir_chrome(tmp_path):
+    chrome = Path("Chrome de teste") / "chrome.exe"
+    perfil = tmp_path / "Repetitivo" / "chrome-eproc"
+    assert atalho.comando_abrir_chrome(chrome, perfil) == [
+        str(chrome), "--remote-debugging-port=9222", f"--user-data-dir={perfil}",
+    ]
+    assert atalho.comando_abrir_chrome(chrome, perfil, "https://exemplo.test/")[-1] == "https://exemplo.test/"
+
+
+def test_pagina_em_pdf_traz_autor_e_evento():
+    from repetitivo.extracao import extrair_campos
+
+    texto = (
+        "Partes e Representantes\xa0\nAUTOR RÉU\n"
+        "FULANO DE TAL FICTÍCIO  ( 000.000.000-00 )\xa0 - Pessoa Física\n"
+        "\xa0ESTADO DO TOCANTINS  ( 00.000.000/0000-00 )\xa0 - Entidade\n"
+        "Eventos\nEvento Data/Hora Descrição Usuário Documentos\n"
+        "12\xa0 20/11/2026 01:00:22 Confirmada a citação\n"
+        "10\xa0\n 11/11/2026\n13:54:07 Decisão - Concessão - Liminar 1\n DECDESPA1\xa0\xa0\n"
+        "9\xa0\n 11/11/2026\n12:24:04 Conclusão para decisão\n"
+    )
+    campos = extrair_campos(texto, {}, "", None)
+    assert campos["autor"] == "FULANO DE TAL FICTÍCIO"
+    assert campos["documento"] == "000.000.000-00"
+    assert campos["evento"] == "10"

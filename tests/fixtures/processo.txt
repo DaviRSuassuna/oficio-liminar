@@ -1,0 +1,13 @@
+Nº do processo: 0000001-00.2026.8.27.0001
+Órgão Julgador:
+Juizo da 1ª Vara de Fazenda Pública de Cidade Exemplo
+Chave do processo:
+AB123456
+
+Partes e Representantes
+AUTOR
+ESTADO DO TOCANTINS ( 00.000.000/0000-00 ) - Pessoa Jurídica
+NOME FICTÍCIO ( 000.111.222-00 ) - Pessoa Física
+RÉU
+OUTRO NOME FICTÍCIO ( 000.555.666-00 ) - Pessoa Física
+Eventos

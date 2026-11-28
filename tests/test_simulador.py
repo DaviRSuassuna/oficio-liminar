@@ -1,0 +1,150 @@
+import json
+import subprocess
+from contextlib import contextmanager
+from time import monotonic, sleep
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+
+import pytest
+from docx import Document
+
+from repetitivo.atalho import comando_atalho_programa, localizar_chrome
+from repetitivo import eproc
+from repetitivo.eproc import conectar_chrome, ler_processo, listar_abas
+from repetitivo.extracao import extrair_campos
+from repetitivo.oficio import CAMPOS, MARCADOR, caminho_oficio, preencher
+from repetitivo.simulador import HOST, PRIMEIRO_PROCESSO, SEGUNDO_PROCESSO, servidor
+
+
+@contextmanager
+def abrir_chrome(executavel, url, perfil, monkeypatch):
+    argumentos = [
+        str(executavel), "--remote-debugging-port=0", "--headless",
+        f"--user-data-dir={perfil}", "--no-first-run", "--no-default-browser-check",
+    ]
+    processo = subprocess.Popen([*argumentos, url])
+    try:
+        prazo = monotonic() + 15
+        ultimo_erro = None
+        while monotonic() < prazo and processo.poll() is None:
+            try:
+                porta = (perfil / "DevToolsActivePort").read_text(encoding="utf-8").splitlines()[0]
+                cdp = f"http://{HOST}:{porta}"
+                with urlopen(f"{cdp}/json/list", timeout=0.5) as resposta:
+                    abas = json.load(resposta)
+                if any(aba.get("url") == url for aba in abas):
+                    break
+            except (OSError, ValueError, IndexError) as erro:
+                ultimo_erro = erro
+            sleep(0.1)
+        else:
+            raise RuntimeError("O Chrome não abriu a página simulada com depuração remota.") from ultimo_erro
+        monkeypatch.setattr(eproc, "CDP_URL", cdp)
+        with conectar_chrome() as navegador:
+            outra_aba = navegador.contexts[0].new_page()
+            outra_aba.goto(f"{urlsplit(url).scheme}://{urlsplit(url).netloc}/")
+            segunda_aba = navegador.contexts[0].new_page()
+            segunda_url = url.replace(
+                f"num_processo={PRIMEIRO_PROCESSO}", f"num_processo={SEGUNDO_PROCESSO}"
+            )
+            segunda_aba.goto(segunda_url, wait_until="domcontentloaded")
+        yield
+    finally:
+        processo.terminate()
+        try:
+            processo.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            processo.kill()
+            processo.wait()
+
+
+def test_comando_atalho_programa(tmp_path):
+    raiz = tmp_path / "Projeto do JP"
+    comando = comando_atalho_programa(raiz)
+    assert comando[0] == "powershell.exe"
+    script = comando[-1]
+    assert "Ofício Liminar.lnk" in script
+    assert f"$atalho.TargetPath = '{raiz / '.venv' / 'Scripts' / 'pythonw.exe'}'" in script
+    assert "$atalho.Arguments = '-m repetitivo.app'" in script
+    assert f"$atalho.WorkingDirectory = '{raiz}'" in script
+    assert f"$atalho.IconLocation = '{raiz / 'repetitivo' / 'recursos' / 'icone.ico'},0'" in script
+
+
+def test_simulador_gera_oficio(tmp_path, monkeypatch):
+    chrome = localizar_chrome()
+    if chrome is None:
+        pytest.skip("Chrome não encontrado nos caminhos padrão do Windows")
+
+    with servidor() as url, abrir_chrome(chrome, url, tmp_path / "chrome", monkeypatch):
+        abas = listar_abas(HOST)
+        assert len(abas) == 3
+        assert len({aba.id for aba in abas}) == 3
+        assert [aba.eh_processo for aba in abas] == [True, True, False]
+        assert abas[-1].numero is None
+        assert abas[-1].rotulo.endswith(f" ({HOST})")
+        with pytest.raises(RuntimeError, match="não é uma página de detalhes de processo"):
+            ler_processo(host=HOST, aba=abas[-1].id)
+        assert listar_abas(HOST) == abas
+        abas = abas[:2]
+        assert {aba.numero for aba in abas} == {
+            "0000456-00.2026.8.27.0000", "0000789-00.2026.8.27.0000"
+        }
+        assert all(aba.titulo == "Processo fictício" for aba in abas)
+
+        por_numero = {aba.numero: aba.id for aba in abas}
+        campos = extrair_campos(
+            *ler_processo(host=HOST, aba=por_numero["0000456-00.2026.8.27.0000"])
+        )
+        segundo = extrair_campos(
+            *ler_processo(host=HOST, aba=por_numero["0000789-00.2026.8.27.0000"])
+        )
+        assert segundo["autos"] == "0000789-00.2026.8.27.0000"
+        assert segundo["autor"] == "CAIO EXEMPLO FICTÍCIO"
+        assert segundo["uc"] == "000.000.020-00"
+        assert segundo["evento"] == "10"
+
+        with conectar_chrome() as navegador:
+            contexto = navegador.contexts[0]
+            processo = next(pagina for pagina in contexto.pages if pagina.url == url)
+            with contexto.expect_page() as abertura:
+                processo.get_by_role("link", name="Decisão em PDF").click()
+            pdf = abertura.value
+            pdf.wait_for_load_state("domcontentloaded")
+        aba_pdf, = [aba for aba in listar_abas(HOST) if aba.eh_pdf]
+        assert aba_pdf.rotulo.startswith("[PDF] ")
+        campos_pdf = extrair_campos(*ler_processo(host=HOST, aba=aba_pdf.id))
+        for chave in ("autos", "autor", "juizo", "comarca", "uc", "evento"):
+            assert campos_pdf[chave] == campos[chave]
+        assert campos_pdf["dispositivo"].startswith("Ante o exposto")
+        assert campos_pdf["dispositivo"].endswith("Intimem-se. Cumpra-se.")
+
+    assert campos["dispositivo"].startswith("Ante o exposto")
+    assert campos["dispositivo"].endswith("Intimem-se. Cumpra-se.")
+    assert "000.000.010-00" in campos["dispositivo"]
+    assert "data certificada" not in campos["dispositivo"]
+    assert campos == {
+        "juizo": "Juízo da 2ª Vara da Fazenda Pública",
+        "comarca": "Comarca de Vila Inventada",
+        "autos": "0000456-00.2026.8.27.0000",
+        "chave": "TESTE202610",
+        "autor": "MARINA CENÁRIO FICTÍCIO",
+        "documento": "000.000.000-00",
+        "dispositivo": campos["dispositivo"],
+        "evento": "10",
+        "uc": "000.000.010-00",
+    }
+
+    modelo = tmp_path / "modelo.docx"
+    documento = Document()
+    for campo in CAMPOS:
+        documento.add_paragraph(MARCADOR)
+    documento.save(modelo)
+
+    destino = caminho_oficio(tmp_path, campos["autos"])
+    preencher(modelo, campos, destino)
+    paragrafos = [paragrafo.text for paragrafo in Document(destino).paragraphs]
+    assert MARCADOR not in "\n".join(paragrafos)
+    esperado = []
+    for campo, valor in campos.items():
+        esperado += valor.split("\n\n") if campo == "dispositivo" else [valor]
+    assert paragrafos == esperado

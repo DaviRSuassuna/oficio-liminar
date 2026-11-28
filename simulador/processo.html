@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Processo fictício</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f6f7; color: #202629; font: 13px Arial, sans-serif; }
+  main { max-width: 1220px; margin: auto; padding: 18px 24px 32px; }
+  nav { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; padding: 9px; background: #e9eef0; }
+  a { color: #244b5c; }
+  header { display: flex; align-items: center; justify-content: space-between; }
+  h1 { font-size: 22px; margin: 8px 0 16px; }
+  h2 { font-size: 14px; margin: 0 0 8px; }
+  button, input { font: inherit; padding: 6px 9px; border: 1px solid #ccd5da; border-radius: 3px; background: white; }
+  button { cursor: pointer; }
+  .ferramentas { display: flex; align-items: center; justify-content: flex-end; gap: 5px; margin-bottom: 10px; }
+  .quadro { background: white; border: 1px solid #d6dfe3; border-radius: 3px; margin-bottom: 14px; padding: 12px; }
+  dl { display: grid; grid-template-columns: repeat(5, minmax(0, auto)); gap: 12px; margin: 0; }
+  dt { font-size: 11px; color: #43545c; margin-bottom: 4px; }
+  dd { margin: 0; font-weight: bold; }
+  .orgao { grid-column: span 2; }
+  .chave { vertical-align: middle; padding: 2px; }
+  .chave img { display: block; }
+  #chave { margin: 6px 0 0; }
+  summary { cursor: pointer; font-weight: bold; list-style: none; }
+  summary::before { content: "+"; display: inline-block; margin-right: 6px; color: #245c70; }
+  details[open] summary::before { content: "−"; }
+  details p { margin-bottom: 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #dbe2e6; padding: 7px; }
+  th { background: #eef3f5; }
+  td { vertical-align: middle; }
+  .partes td { width: 50%; }
+  .partes p { margin: 12px 0 0 24px; }
+  .acoes { text-align: center; }
+  .eventos th:nth-child(3) { width: 43%; }
+  .eventos th:last-child { width: 25%; }
+  @media (max-width: 700px) { dl { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<nav id="menu" aria-label="Acessibilidade">
+  <a href="#conteudo">Ir para conteúdo</a><a href="#menu">Ir para menu</a>
+  <a href="#pesquisa">Pesquisa processual</a>
+  <span>A+</span><span>A−</span><span aria-label="Contraste">◐</span>
+  <a href="#menu">Libras</a><a href="#menu">Acessibilidade</a>
+</nav>
+<main id="conteudo">
+  <header><h1>Consulta Processual - Detalhes do Processo</h1><button type="button" aria-label="Ajuda">ⓘ</button></header>
+  <div class="ferramentas">
+    <button type="button" aria-label="Pesquisar" onclick="document.getElementById('pesquisa').focus()">⚲</button>
+    <button type="button" aria-label="Imprimir" onclick="window.print()">⎙</button>
+    <button type="button" onclick="history.back()">Voltar</button>
+  </div>
+  <section class="quadro" aria-label="Dados do processo">
+    <dl>
+      <div><dt>Nº do processo</dt><dd><span id="txtNumProcesso">{{autos}}</span>
+<button class="chave" type="button" aria-label="Mostrar chave do processo"
+        onclick="document.getElementById('chave').hidden = false">
+  <img title="Chave do processo" alt="Chave do processo" width="20" height="20"
+       src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='6' cy='7' r='4' fill='none' stroke='black' stroke-width='2'/%3E%3Cpath d='M9 10l8 8m-4-4 3-3' stroke='black' stroke-width='2'/%3E%3C/svg%3E">
+</button>
+<div id="chave" hidden>Chave do processo: TESTE202610</div>
+      </dd></div>
+      <div><dt>Classe da ação</dt><dd>Procedimento Comum Cível</dd></div>
+      <div><dt>Competência</dt><dd>CÍVEL / FAZENDA PÚBLICA</dd></div>
+      <div><dt>Data de autuação</dt><dd>17/01/2026 10:00:00</dd></div>
+      <div><dt>Situação</dt><dd>MOVIMENTO</dd></div>
+      <div class="orgao"><dt>Órgão Julgador</dt><dd id="txtOrgaoJulgador">Juizo da 2ª Vara da Fazenda Pública de Vila Inventada</dd></div>
+      <div><dt>Juiz(a)</dt><dd>JUÍZA FICTÍCIA</dd></div>
+    </dl>
+  </section>
+  <details class="quadro"><summary>Cálculo Judicial</summary><p>Nenhum cálculo disponível.</p></details>
+  <details class="quadro"><summary>Lembretes</summary><p>Nenhum lembrete cadastrado.</p></details>
+  <details class="quadro"><summary>Assuntos</summary><p>ICMS sobre microgeração.</p></details>
+  <section class="quadro partes">
+    <h2>Partes e Representantes</h2>
+    <table>
+      <tr><th scope="col">AUTOR</th><th scope="col">RÉU</th></tr>
+      <tr>
+        <td>{{autor}} ( 000.000.000-00 ) - Pessoa Física<p>ADVOGADA EXEMPLO — OAB/TO 00000</p></td>
+        <td>ESTADO DO TOCANTINS<p>PROCURADOR EXEMPLO — MATRÍCULA FICTÍCIA</p></td>
+      </tr>
+    </table>
+  </section>
+  <details class="quadro"><summary>Informações Adicionais</summary><p>Processo fictício.</p></details>
+  <section class="quadro">
+    <h2>Ações</h2>
+    <div class="acoes"><button>Árvore</button> <button>Audiência</button> <button>Depósito Judicial</button></div>
+  </section>
+  <div class="ferramentas"><button type="button">Filtros ▾</button>
+    <input id="pesquisa" type="search" placeholder="Pesquisar nos eventos" aria-label="Pesquisar nos eventos">
+  </div>
+  <section class="quadro eventos">
+    <h2>Eventos</h2>
+    <table>
+      <thead><tr><th>Evento</th><th>Data/Hora</th><th>Descrição</th><th>Usuário</th><th>Documentos</th></tr></thead>
+      <tbody>
+      <tr id="evento-15"><td>15</td><td>24/01/2026<br>10:15:00</td><td>Confirmada a citação eletrônica - Refer. ao Evento 14</td><td>SIMULA</td><td>Evento não gerou documento</td></tr>
+      <tr id="evento-14"><td>14</td><td>23/01/2026<br>10:15:00</td><td>Publicado no DJEN - Refer. ao Evento 13</td><td>SIMULA</td><td>Evento não gerou documento</td></tr>
+      <tr id="evento-13"><td>13</td><td>22/01/2026<br>10:15:00</td><td>Expedida/certificada a citação eletrônica<br>Prazo: 30 dias. Status: ABERTO</td><td>SIMULA</td><td>Evento não gerou documento</td></tr>
+      <tr id="evento-12"><td>12</td><td>22/01/2026<br>10:15:00</td><td>Expedida/certificada a intimação eletrônica<br>Prazo: 15 dias. Status: ABERTO</td><td>SIMULA</td><td>Evento não gerou documento</td></tr>
+      <tr id="evento-11"><td>11</td><td>21/01/2026<br>10:15:00</td><td>Expedido mandado</td><td>SIMULA</td><td><a href="#evento-11">MAND1</a></td></tr>
+      <tr id="evento-10"><td>10</td><td>20/01/2026<br>10:15:00</td><td>Decisão - Concessão - Liminar</td><td>SIMULA</td><td><a target="_blank" rel="opener" href="controlador.php?acao=acessar_documento&amp;num_processo={{num_processo}}&amp;evento=10">DECDESPA1</a>
+        <a target="_blank" href="controlador.php?acao=acessar_pdf&amp;num_processo={{num_processo}}&amp;evento=10">Decisão em PDF</a></td></tr>
+      <tr id="evento-9"><td>9</td><td>20/01/2026<br>10:15:00</td><td>Conclusão para decisão</td><td>SIMULA</td><td>Evento não gerou documento</td></tr>
+      <tr id="evento-8"><td>8</td><td>19/01/2026<br>10:15:00</td><td>Juntada de manifestação</td><td>SIMULA</td><td><a href="#evento-8">PET1</a></td></tr>
+      <tr id="evento-7"><td>7</td><td>19/01/2026<br>10:15:00</td><td>Juntada de guia de custas</td><td>SIMULA</td><td><a href="#evento-7">GUIA1</a></td></tr>
+      <tr id="evento-6"><td>6</td><td>18/01/2026<br>10:15:00</td><td>Lavrada certidão</td><td>SIMULA</td><td><a href="#evento-6">CERT1</a></td></tr>
+      <tr id="evento-5"><td>5</td><td>18/01/2026<br>10:15:00</td><td>Expedida intimação eletrônica<br>Prazo: 5 dias. Status: FECHADO</td><td>SIMULA</td><td>Evento não gerou documento</td></tr>
+      <tr id="evento-4"><td>4</td><td>17/01/2026<br>10:15:00</td><td>Decisão - Solicitação de esclarecimentos</td><td>SIMULA</td><td><a target="_blank" rel="opener" href="controlador.php?acao=acessar_documento&amp;num_processo={{num_processo}}&amp;evento=4">DECDESPA1</a></td></tr>
+      <tr id="evento-3"><td>3</td><td>17/01/2026<br>10:15:00</td><td>Conclusão para decisão</td><td>SIMULA</td><td>Evento não gerou documento</td></tr>
+      <tr id="evento-2"><td>2</td><td>17/01/2026<br>10:15:00</td><td>Juntada da petição inicial</td><td>SIMULA</td><td><a href="#evento-2">INIC1</a></td></tr>
+      <tr id="evento-1"><td>1</td><td>17/01/2026<br>10:15:00</td><td>Distribuído por sorteio</td><td>SIMULA</td><td>Evento não gerou documento</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+<script>
+  document.getElementById('pesquisa').addEventListener('input', (evento) => {
+    const termo = evento.target.value.toLowerCase();
+    for (const linha of document.querySelectorAll('.eventos tbody tr')) {
+      linha.hidden = !linha.textContent.toLowerCase().includes(termo);
+    }
+  });
+</script>
+</body>
+</html>
