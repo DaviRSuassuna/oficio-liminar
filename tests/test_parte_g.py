@@ -129,3 +129,21 @@ def test_comando_abrir_chrome(tmp_path):
         str(chrome), "--remote-debugging-port=9222", f"--user-data-dir={perfil}",
     ]
     assert f'--remote-debugging-port=9222 --user-data-dir="{perfil}"' in atalho.comando_atalho(chrome, perfil)[-1]
+
+
+def test_pagina_em_pdf_traz_autor_e_evento():
+    from repetitivo.extracao import extrair_campos
+
+    texto = (
+        "Partes e Representantes\xa0\nAUTOR RÉU\n"
+        "FULANO DE TAL FICTÍCIO  ( 000.000.000-00 )\xa0 - Pessoa Física\n"
+        "\xa0ESTADO DO TOCANTINS  ( 00.000.000/0000-00 )\xa0 - Entidade\n"
+        "Eventos\nEvento Data/Hora Descrição Usuário Documentos\n"
+        "12\xa0 20/11/2026 01:00:22 Confirmada a citação\n"
+        "10\xa0\n 11/11/2026\n13:54:07 Decisão - Concessão - Liminar 1\n DECDESPA1\xa0\xa0\n"
+        "9\xa0\n 11/11/2026\n12:24:04 Conclusão para decisão\n"
+    )
+    campos = extrair_campos(texto, {}, "", None)
+    assert campos["autor"] == "FULANO DE TAL FICTÍCIO"
+    assert campos["documento"] == "000.000.000-00"
+    assert campos["evento"] == "10"

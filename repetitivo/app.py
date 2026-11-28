@@ -259,6 +259,15 @@ class API:
         return {"destino": str(self._ultimo_destino), "modelo": modelo, "aviso": aviso}
 
 
+def aplicar_icone(janela):
+    # No Windows o pywebview ignora o parâmetro icon; sem isto a barra de tarefas mostra o ícone do Python.
+    if sys.platform != "win32":
+        return
+    from System.Drawing import Icon
+
+    janela.native.Icon = Icon(str(atalho.ICONE))
+
+
 def main():
     parser = argparse.ArgumentParser(description=TITULO)
     parser.add_argument("--simulador", action="store_true", help="Aceita processos do simulador local")
@@ -266,11 +275,15 @@ def main():
     appdata = os.environ.get("APPDATA")
     caminho = Path(appdata) / "Repetitivo" / "config.json" if appdata else None
     api = API(Configuracao(caminho), simulador=argumentos.simulador)
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Repetitivo.OficioLiminar")
     pagina = Path(__file__).with_name("interface") / "index.html"
     api._janela = webview.create_window(
         TITULO, str(pagina), js_api=api, width=1280, height=810, min_size=(760, 620)
     )
-    webview.start(gui="edgechromium", icon=str(atalho.ICONE))
+    api._janela.events.before_show += aplicar_icone
+    webview.start(gui="edgechromium")
 
 
 if __name__ == "__main__":

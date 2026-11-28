@@ -43,7 +43,8 @@ def parsear_autor_e_documento(bloco_autor, texto):
         if not cabecalho:
             return None, None
         bloco = re.split(r"(?im)^\s*(?:Eventos|RÉU\s*$)", texto[cabecalho.end():], maxsplit=1)[0]
-        coluna_reu = re.search(r"(?i)\bRÉU\b", cabecalho[0])
+        # Só corta por coluna no texto alinhado com espaços; no PDF cada parte vem na própria linha.
+        coluna_reu = re.search(r"(?i)(?:\t| {2,})RÉU\b", cabecalho[0])
         if coluna_reu:
             bloco = "\n".join(linha[:coluna_reu.start()] for linha in bloco.splitlines())
         bloco_autor = bloco
@@ -115,6 +116,18 @@ def classificar_texto_pdf(texto, titulo):
     return "", dados, texto, numero_evento
 
 
+def identificar_evento_decisao(texto):
+    # No PDF da página, cada evento começa com o número sozinho (ou seguido da data) numa linha.
+    atual, encontrados = None, []
+    for linha in (texto or "").splitlines():
+        inicio = re.match(r"^\s*(\d{1,4})\s*(?:\d{2}/\d{2}/\d{4}.*)?$", linha)
+        if inicio:
+            atual = inicio[1]
+        if "DECDESP" in linha and atual:
+            encontrados.append(atual)
+    return max(encontrados, key=int) if encontrados else None
+
+
 def extrair_campos(texto_pagina, dados_dom, texto_decisao, evento):
     orgao = dados_dom.get("orgao")
     if not orgao:
@@ -135,6 +148,6 @@ def extrair_campos(texto_pagina, dados_dom, texto_decisao, evento):
         "autor": autor or dados_dom.get("autor"),
         "documento": documento,
         "dispositivo": identificar_dispositivo(texto_decisao),
-        "evento": evento,
+        "evento": evento or identificar_evento_decisao(texto_pagina),
         "uc": identificar_uc(texto_decisao),
     }
