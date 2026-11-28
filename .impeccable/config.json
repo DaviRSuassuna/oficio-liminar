@@ -1,0 +1,44 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "simulador/processo.html"
+        ],
+        "createdAt": "2026-11-28T03:08:25.571Z",
+        "reason": "fixture do simulador que imita o visual do eproc (Arial), não é UI do produto"
+      },
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "simulador/decisao-4.html"
+        ],
+        "createdAt": "2026-11-28T03:08:25.755Z",
+        "reason": "fixture do simulador que imita o visual do eproc (Arial), não é UI do produto"
+      },
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "simulador/decisao-10.html"
+        ],
+        "createdAt": "2026-11-28T03:08:25.917Z",
+        "reason": "fixture do simulador que imita o visual do eproc (Arial), não é UI do produto"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "simulador/decisao-10.html"
+        ],
+        "createdAt": "2026-11-28T03:08:26.161Z",
+        "reason": "fixture do simulador: cabeçalho pequeno imita a decisão impressa do eproc"
+      }
+    ]
+  }
+}

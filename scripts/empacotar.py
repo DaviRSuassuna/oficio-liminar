@@ -1,5 +1,5 @@
+import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -13,13 +13,13 @@ def main():
 
     driver = Path(playwright.__file__).with_name("driver")
     comando = [
-        sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--windowed",
+        sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed",
         "--name", NOME, "--icon", str(RAIZ / "repetitivo/recursos/icone.ico"),
         "--specpath", "build", "--paths", str(RAIZ),
         "--hidden-import", "repetitivo.app",
-        "--add-data", f"{RAIZ / 'repetitivo/interface'};repetitivo/interface",
-        "--add-data", f"{RAIZ / 'repetitivo/recursos'};repetitivo/recursos",
-        "--add-data", f"{driver};playwright/driver",
+        "--add-data", f"{RAIZ / 'repetitivo/interface'}{os.pathsep}repetitivo/interface",
+        "--add-data", f"{RAIZ / 'repetitivo/recursos'}{os.pathsep}repetitivo/recursos",
+        "--add-data", f"{driver}{os.pathsep}playwright/driver",
         "build/iniciar_oficio.py",
     ]
     build = RAIZ / "build"
@@ -28,9 +28,7 @@ def main():
         "from repetitivo.app import main\n\nmain()\n", encoding="utf-8"
     )
     subprocess.run(comando, cwd=RAIZ, check=True)
-    dist = RAIZ / "dist"
-    zip_path = shutil.make_archive(str(dist / NOME), "zip", root_dir=dist, base_dir=NOME)
-    print(zip_path)
+    print(RAIZ / "dist" / f"{NOME}{'.exe' if os.name == 'nt' else ''}")
 
 
 if __name__ == "__main__":
