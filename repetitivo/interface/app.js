@@ -405,29 +405,35 @@ function selecionarCampo(campo, focar = false) {
 function mostrarRevisao(revisao) {
   $("selecao").hidden = revisao;
   $("revisao").hidden = !revisao;
-  for (const id of ["inicio", "chips-topo", "reler"]) $(id).hidden = !revisao;
+  for (const id of ["inicio", "chips-topo", "reler", "ler-outro-pdf"]) $(id).hidden = !revisao;
   for (const id of ["abrir-pasta", "gerenciar"]) $(id).hidden = revisao;
 }
 
-async function ler(releitura) {
+async function ler(releitura, outroPDF = false) {
   if (estado.ocupado) return;
   estado.ocupado = true;
   $("selecao").querySelector(".escolhas").inert = true;
   $("gerenciar").disabled = true;
   atualizarSelecao();
-  $("reler").disabled = $("gerar").disabled = $("inicio").disabled = true;
-  const controle = $(releitura ? "reler" : "ler");
+  $("ler-outro-pdf").disabled = $("reler").disabled = $("gerar").disabled = $("inicio").disabled = true;
+  const controle = $(outroPDF ? "ler-outro-pdf" : releitura ? "reler" : "ler");
   const rotulo = controle.textContent;
-  controle.textContent = "Lendo processo…";
+  controle.textContent = outroPDF ? "Lendo PDF…" : "Lendo processo…";
   try {
     const atuais = releitura ? Object.fromEntries(Object.keys(estado.rotulos)
       .filter(campo => !cabecalho.includes(campo)).map(campo => [campo, estado.valores[campo] || ""])) : null;
-    const resultado = await api().ler(estado.origem, estado.aba?.id || null, atuais);
+    const resultado = outroPDF ? await api().ler_outro_pdf(atuais) :
+      await api().ler(estado.origem, estado.aba?.id || null, atuais);
+    if (!resultado) return;
+    let preenchidos = Object.keys(resultado.valores);
     if (releitura) {
+      preenchidos = [];
       for (const [campo, valor] of Object.entries(resultado.valores)) {
-        if (vazio(estado.valores[campo])) alterarCampo(campo, valor);
+        if (!vazio(estado.valores[campo])) continue;
+        alterarCampo(campo, valor);
+        preenchidos.push(campo);
       }
-      if (resultado.valores.autos && $("nome-arquivo").value === "Oficio - PREENCHER") {
+      if (preenchidos.includes("autos") && $("nome-arquivo").value === "Oficio - PREENCHER") {
         $("nome-arquivo").value = "Oficio - " + resultado.valores.autos;
       }
     } else {
@@ -457,9 +463,10 @@ async function ler(releitura) {
         $("nome-arquivo").focus();
       }
     }
-    const novos = Object.keys(resultado.valores).filter(campo => estado.usados.includes(campo))
+    const novos = preenchidos.filter(campo => outroPDF || estado.usados.includes(campo))
       .map(campo => estado.rotulos[campo]);
-    status(novos.length ? "Campos lidos: " + novos.join(", ") + "." : "Nenhum campo novo preenchido.");
+    const mensagem = outroPDF ? "Campos lidos do PDF: " : "Campos lidos: ";
+    status(novos.length ? mensagem + novos.join(", ") + "." : "Nenhum campo novo preenchido.");
   } catch (erro) {
     status(erro.message || "Não foi possível ler o processo.", true);
   } finally {
@@ -467,7 +474,7 @@ async function ler(releitura) {
     $("selecao").querySelector(".escolhas").inert = false;
     $("gerenciar").disabled = false;
     controle.textContent = rotulo;
-    $("reler").disabled = $("gerar").disabled = $("inicio").disabled = false;
+    $("ler-outro-pdf").disabled = $("reler").disabled = $("gerar").disabled = $("inicio").disabled = false;
     atualizarSelecao();
   }
 }
@@ -502,6 +509,7 @@ $("importar").onclick = () => executar(async () => {
 }, $("importar"));
 $("ler").onclick = () => ler(false);
 $("reler").onclick = () => ler(true);
+$("ler-outro-pdf").onclick = () => ler(true, true);
 $("proximo").onclick = () => {
   const faltantes = pendencias();
   selecionarCampo(faltantes[(faltantes.indexOf(estado.campo) + 1) % faltantes.length], true);
@@ -512,7 +520,7 @@ for (const campo of cabecalho) {
   entrada.addEventListener("input", () => alterarCampo(campo, entrada.value, entrada));
 }
 $("gerar").onclick = () => executar(async () => {
-  $("inicio").disabled = $("reler").disabled = true;
+  $("inicio").disabled = $("reler").disabled = $("ler-outro-pdf").disabled = true;
   try {
     const valores = Object.fromEntries(estado.usados.map(campo => [campo, estado.valores[campo] || ""]));
     const resultado = await api().gerar(estado.modelo.caminho, valores, $("nome-arquivo").value);
@@ -521,7 +529,7 @@ $("gerar").onclick = () => executar(async () => {
     $("destino").textContent = [resultado.destino, resultado.aviso].filter(Boolean).join(" · ");
     $("dialogo-gerado").showModal();
   } finally {
-    $("inicio").disabled = $("reler").disabled = false;
+    $("inicio").disabled = $("reler").disabled = $("ler-outro-pdf").disabled = false;
   }
 }, $("gerar"));
 

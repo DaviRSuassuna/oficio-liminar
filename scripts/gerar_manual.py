@@ -20,19 +20,23 @@ from repetitivo.simulador import PAGINAS, PRIMEIRO_PROCESSO, SEGUNDO_PROCESSO, s
 class DialogosFicticios:
     def __init__(self, pasta):
         self.pasta = pasta
+        self.pdf = PAGINAS / f"decisao-10-{PRIMEIRO_PROCESSO}.pdf"
 
     def create_file_dialog(self, _modo, *, file_types=(), **_opcoes):
         if file_types == ("Modelo Word (*.docx)",):
             return [str(RECURSOS / "modelo-exemplo.docx")]
         if file_types == ("PDF (*.pdf)",):
-            return [str(PAGINAS / f"decisao-10-{PRIMEIRO_PROCESSO}.pdf")]
+            return [str(self.pdf)]
         return [str(self.pasta)]
 
     def create_confirmation_dialog(self, _titulo, _mensagem):
         return True
 
 
-def capturar(pagina, api, executor, pasta):
+def capturar(pagina, api, dialogos, executor, pasta):
+    def captura(nome):
+        pagina.screenshot(path=pasta / nome, style="#status { visibility: hidden; }")
+
     def chamar(metodo, argumentos):
         # A leitura via CDP usa outro Playwright síncrono e precisa rodar em outra thread.
         resultado = executor.submit(getattr(api, metodo), *argumentos).result()
@@ -50,32 +54,51 @@ def capturar(pagina, api, executor, pasta):
             metodo => [metodo, (...args) => window.chamarAPI(metodo, args)]
         )) };
         window.dispatchEvent(new Event("pywebviewready"));
-    }""", ["iniciar", "listar_abas", "adicionar_modelo", "importar_pdf", "ler", "previa", "gerar"])
+    }""", ["iniciar", "listar_abas", "adicionar_modelo", "importar_pdf", "ler",
+           "ler_outro_pdf", "previa", "gerar"])
 
     pagina.locator(".modelo.adicionar").click()
     pagina.locator(".aba").filter(has_text="Página de processo detectada").first.wait_for()
     pagina.locator("#ler:enabled").wait_for()
-    pagina.screenshot(path=pasta / "inicio.png")
+    captura("inicio.png")
 
     pagina.locator("#config summary").click()
     pagina.locator("#manual-usuario").wait_for()
-    pagina.screenshot(path=pasta / "menu.png")
+    captura("menu.png")
     pagina.locator("#config summary").click()
 
     pagina.locator("#origem-pdf").click()
     pagina.locator("#importar").click()
     pagina.locator(".pdf-selecionado").wait_for()
-    pagina.screenshot(path=pasta / "pdf.png")
+    captura("pdf.png")
     pagina.locator("#ler").click()
     pagina.locator("#revisao").wait_for()
     pagina.locator('[data-editar="chave"].pendente').click()
     pagina.locator("#valor-editor.pendente").wait_for()
-    pagina.screenshot(path=pasta / "revisao.png")
+    captura("revisao.png")
 
     pagina.locator("#valor-editor").fill("TESTE202610")
     pagina.locator("#gerar").click()
     pagina.locator("#dialogo-gerado[open]").wait_for()
-    pagina.screenshot(path=pasta / "sucesso.png")
+    captura("sucesso.png")
+
+    pagina.locator("#dialogo-gerado").get_by_role("button", name="Fechar").click()
+    pagina.locator("#inicio").click()
+    decisao = dialogos.pdf
+    dialogos.pdf = pasta / "pagina-processo.pdf"
+    pagina.locator("#importar").click()
+    pagina.locator(".pdf-selecionado").get_by_text(dialogos.pdf.name).wait_for()
+    pagina.locator("#ler").click()
+    pagina.locator('[data-editar="uc"].pendente').wait_for()
+    autos = pagina.locator('[data-editar="autos"]')
+    numero = autos.inner_text()
+    dialogos.pdf = decisao
+    pagina.locator("#ler-outro-pdf").click()
+    pagina.locator('[data-editar="dispositivo"]:not(.pendente)').wait_for()
+    pagina.locator('[data-editar="uc"]:not(.pendente)').click()
+    if autos.inner_text() != numero:
+        raise RuntimeError("A leitura da decisão alterou o número do processo.")
+    captura("outro-pdf.png")
 
 
 def gerar_pdf(navegador, pasta):
@@ -116,7 +139,12 @@ figcaption { font-size: 9pt; margin-top: 4pt; }
 <figure><img src="pdf.png" alt="Modo Importar PDF com um arquivo selecionado"><figcaption>Decisão em PDF selecionada para leitura.</figcaption></figure>
 <h2>O que cada origem traz</h2>
 <p>A página do processo fornece juízo, comarca, número dos autos, autor, CPF ou CNPJ e evento. Pela aba do Chrome, o programa também tenta ler a chave. Da decisão, o programa extrai o dispositivo e a unidade consumidora (UC).</p>
-<p>Ao ler a aba de detalhes, o programa também tenta abrir e ler a decisão. Na conferência, <strong>Reler processo</strong> lê a mesma origem e preenche só os campos vazios. Se tiver a página e a decisão em dois PDFs, confira os dados restantes no segundo arquivo e complete os campos manualmente. Escolher outra origem em <strong>Início</strong> inicia uma nova conferência.</p>
+<p>Ao ler a aba de detalhes, o programa também tenta abrir e ler a decisão. Na conferência, <strong>Reler processo</strong> volta à origem inicial e preenche só os campos vazios ou pendentes. Escolher outra origem em <strong>Início</strong> inicia uma nova conferência.</p>
+</section>
+<section>
+<h1>Completar com a decisão em PDF</h1>
+<p>Depois de ler a página do processo, clique em <strong>Ler outro PDF</strong> na conferência e selecione a decisão. O programa pode preencher o dispositivo e a unidade consumidora (UC) quando estiverem pendentes, preserva os valores que você já conferiu e informa quais campos foram preenchidos pelo PDF.</p>
+<figure><img src="outro-pdf.png" alt="Conferência após ler a decisão pelo botão Ler outro PDF"><figcaption>Dispositivo e UC preenchidos com a decisão em PDF.</figcaption></figure>
 </section>
 <section>
 <h1>Conferir e salvar</h1>
@@ -151,20 +179,22 @@ def main():
         config = Configuracao(pasta / "config.json")
         config.dados.update(numero_oficio="0041", sgd="0127")
         api = API(config, simulador=True)
-        api._janela = DialogosFicticios(pasta)
+        dialogos = DialogosFicticios(pasta)
+        api._janela = dialogos
         chromium = playwright.chromium
         perfil = pasta / "chrome"
         with chromium.launch_persistent_context(
             perfil, executable_path=chrome, headless=True, args=["--remote-debugging-port=0"]
         ) as simulacao:
             simulacao.pages[0].goto(url)
+            simulacao.pages[0].pdf(path=pasta / "pagina-processo.pdf")
             simulacao.new_page().goto(url.replace(PRIMEIRO_PROCESSO, SEGUNDO_PROCESSO))
             porta = (perfil / "DevToolsActivePort").read_text(encoding="utf-8").splitlines()[0]
             with patch.object(eproc, "CDP_URL", f"http://127.0.0.1:{porta}"):
                 with chromium.launch(executable_path=chrome, headless=True) as navegador:
                     pagina = navegador.new_page(viewport={"width": 1280, "height": 810})
                     with ThreadPoolExecutor(max_workers=1) as executor:
-                        capturar(pagina, api, executor, pasta)
+                        capturar(pagina, api, dialogos, executor, pasta)
                     (pasta / "manual.html").write_text(MANUAL, encoding="utf-8")
                     gerar_pdf(navegador, pasta)
 

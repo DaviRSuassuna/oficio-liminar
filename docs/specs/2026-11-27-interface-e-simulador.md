@@ -111,3 +111,9 @@ Estrutura do modelo real (parágrafos e trechos):
 - A prévia, as pendências e os lidos do processo usam os campos do modelo. A edição mostra o número do documento para calcular o tipo e a data para calcular o ano ou o SGD. Modelos antigos mantêm todos os campos.
 - A engrenagem abre o guia em PDF e salva uma cópia do Word fictício. O executável inclui ambos em recursos e abre o guia a partir de uma cópia em `%LOCALAPPDATA%\Repetitivo`.
 - `scripts/converter_modelo.py <entrada.docx> <saida.docx>` converte os modelos antigos com base na ordem dos nove campos e nas regras de cabeçalho da Parte E.
+
+## Parte J — Complementar a conferência com outro PDF (Davi, 28/11)
+
+- Use **Ler outro PDF**, ao lado de **Reler processo**, para selecionar um PDF na conferência iniciada pelo Chrome ou por PDF. A leitura preenche só campos vazios ou pendentes, preserva as edições e atualiza a prévia, as pendências e os lidos do processo. O aviso informa quais campos o PDF preencheu.
+- **Reler processo** continua usando a origem inicial. Um PDF sem texto pesquisável exibe uma mensagem e preserva os dados da conferência.
+- O manual mostra como complementar a página do processo com o PDF da decisão. Os avisos flutuantes ficam ocultos durante as capturas fictícias.

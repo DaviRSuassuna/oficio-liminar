@@ -92,6 +92,47 @@ def test_importar_pdf_e_reler_da_mesma_origem(tmp_path):
     assert valores["dispositivo"].startswith("Ante o exposto")
 
 
+@pytest.mark.parametrize("origem", ["chrome", "pdf"])
+def test_outro_pdf_completa_pendencias_e_preserva_origem(origem, tmp_path, monkeypatch):
+    from pypdf import PdfWriter
+
+    pagina = (Path(__file__).parent / "fixtures/processo.txt").read_text(encoding="utf-8")
+    monkeypatch.setattr(eproc, "ler_processo", lambda **_: (pagina, {}, "", None))
+    decisao = PAGINAS / f"decisao-10-{PRIMEIRO_PROCESSO}.pdf"
+    principal = tmp_path / "processo.pdf"
+    principal.touch()
+    ler_pdf_local = eproc.ler_pdf_local
+
+    def ler_pdf(caminho):
+        if caminho == principal:
+            return {"pesquisavel": True}, (pagina, {}, "", None)
+        return ler_pdf_local(caminho)
+
+    monkeypatch.setattr(eproc, "ler_pdf_local", ler_pdf)
+    vazio = tmp_path / "vazio.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    writer.write(vazio)
+    escolhas = iter(([str(principal)] if origem == "pdf" else []) + [str(decisao), str(vazio)])
+    api = API(Configuracao(None), simulador=True)
+    api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: (next(escolhas),))
+    if origem == "pdf":
+        api.importar_pdf()
+    lidos = api.ler(origem, "aba")["valores"]
+    assert lidos["autos"] == "0000001-00.2026.8.27.0001"
+    atuais = dict.fromkeys(oficio.CAMPOS, "") | lidos | {
+        "autor": "Autor fictício revisado", "dispositivo": oficio.MARCADOR,
+    }
+    novos = api.ler_outro_pdf(atuais)["valores"]
+    assert novos["dispositivo"].startswith("Ante o exposto")
+    assert novos["uc"] == "000.000.010-00"
+    assert (atuais | novos)["autor"] == "Autor fictício revisado"
+    assert (atuais | novos)["autos"] == lidos["autos"]
+    with pytest.raises(ValueError, match="não contém texto pesquisável"):
+        api.ler_outro_pdf(atuais)
+    assert api.ler(origem, "aba")["valores"] == lidos
+
+
 def test_pdf_sem_texto_exibe_metadados(tmp_path):
     from pypdf import PdfWriter
 

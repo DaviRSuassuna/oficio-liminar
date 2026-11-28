@@ -194,25 +194,34 @@ class API:
             return f"Modelo salvo em {destino}"
         return None
 
+    def _ler_pdf_local(self, caminho):
+        try:
+            return eproc.ler_pdf_local(caminho)
+        except OSError as erro:
+            raise RuntimeError("Não foi possível abrir o PDF selecionado.") from erro
+
     def importar_pdf(self):
         caminho = self._escolher_arquivo("PDF (*.pdf)")
         if caminho is None:
             return None
-        try:
-            dados, _ = eproc.ler_pdf_local(Path(caminho))
-        except OSError as erro:
-            raise RuntimeError("Não foi possível abrir o PDF selecionado.") from erro
+        dados, _ = self._ler_pdf_local(Path(caminho))
         self._pdf = Path(caminho)
         return dados
+
+    def ler_outro_pdf(self, atuais):
+        caminho = self._escolher_arquivo("PDF (*.pdf)")
+        if caminho is None:
+            return None
+        _, leitura = self._ler_pdf_local(Path(caminho))
+        if leitura is None:
+            raise ValueError("O PDF não contém texto pesquisável.")
+        return {"valores": campos_para_preencher(atuais, extrair_campos(*leitura))}
 
     def ler(self, origem, aba, atuais=None):
         if origem == "pdf":
             if self._pdf is None:
                 raise ValueError("Escolha o PDF do processo.")
-            try:
-                _, leitura = eproc.ler_pdf_local(self._pdf)
-            except OSError as erro:
-                raise RuntimeError("Não foi possível abrir o PDF selecionado.") from erro
+            _, leitura = self._ler_pdf_local(self._pdf)
             if leitura is None:
                 raise ValueError("O PDF não contém texto pesquisável.")
         elif aba:
