@@ -17,7 +17,6 @@ from .simulador import HOST
 
 
 TITULO = "Ofício de Liminar"
-URL_EPROC = f"https://{eproc.E_PROC_HOST}/eprocV2_prod_1grau/"
 ERROS_MODELO = (PackageNotFoundError, BadZipFile, XMLSyntaxError, OSError, KeyError)
 DADOS_OFICIO = {"numero_oficio": "Nº do ofício", "sgd": "Nº SGD", "data": "Data"}
 
@@ -158,7 +157,7 @@ class API:
         return [asdict(aba) for aba in eproc.listar_abas(self._host)]
 
     def abrir_chrome(self):
-        return atalho.abrir_chrome(None if self._simulador else URL_EPROC)
+        return atalho.abrir_chrome()
 
     def criar_atalhos_programa(self):
         atalho.criar_atalho_programa()

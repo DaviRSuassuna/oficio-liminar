@@ -101,4 +101,4 @@ Estrutura do modelo real (parágrafos e trechos):
 
 ## Ajustes de 28/11 (Davi)
 - Pacote é um único `dist/Oficio Liminar.exe` (PyInstaller onefile), sem zip. Só Windows por enquanto.
-- Sem atalho "Chrome eproc" na Área de Trabalho: o Chrome especial abre só pelo botão "Abrir Chrome eproc" do programa, já na página do eproc 1º grau. A primeira execução oferece apenas os atalhos do programa (Área de Trabalho e Menu Iniciar).
+- Sem atalho "Chrome eproc" na Área de Trabalho: o Chrome especial abre só pelo botão "Abrir Chrome eproc" do programa. A primeira execução oferece apenas os atalhos do programa (Área de Trabalho e Menu Iniciar). O Chrome abre na tela inicial, sem ir direto ao eproc.

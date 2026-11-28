@@ -82,7 +82,7 @@ def abrir_chrome(url=None):
             return "O Chrome eproc já está aberto."
     except (URLError, TimeoutError):
         subprocess.Popen(comando_abrir_chrome(*chrome_e_perfil(), url))
-    return "Chrome eproc aberto. Faça login, abra o processo e clique em Atualizar."
+    return "Chrome eproc aberto. Entre no eproc, abra o processo e clique em Atualizar."
 
 
 def criar_atalho_programa():
