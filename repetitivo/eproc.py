@@ -104,16 +104,31 @@ def url_do_pdf(pagina):
     return pagina.url if eh_pdf else None
 
 
-def extrair_texto_pdf(conteudo):
+def inspecionar_pdf(conteudo):
     try:
         pdf = PdfReader(BytesIO(conteudo))
         texto = "\n\n".join(pagina.extract_text().strip() for pagina in pdf.pages)
         titulo = pdf.metadata.title if pdf.metadata else ""
     except (PyPdfError, ValueError, OSError) as erro:
         raise RuntimeError("Não foi possível extrair o texto do PDF.") from erro
+    return texto, titulo or "", len(pdf.pages)
+
+
+def extrair_texto_pdf(conteudo):
+    texto, titulo, _ = inspecionar_pdf(conteudo)
     if not texto.strip():
         raise RuntimeError("O PDF não contém texto selecionável.")
-    return texto, titulo or ""
+    return texto, titulo
+
+
+def ler_pdf_local(caminho):
+    conteudo = caminho.read_bytes()
+    texto, titulo, paginas = inspecionar_pdf(conteudo)
+    dados = {
+        "nome": caminho.name, "tamanho": len(conteudo), "paginas": paginas,
+        "pesquisavel": bool(texto.strip()),
+    }
+    return dados, classificar_texto_pdf(texto, titulo) if dados["pesquisavel"] else None
 
 
 def ler_pdf(pagina, url):

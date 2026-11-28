@@ -90,3 +90,11 @@ Estrutura do modelo real (parágrafos e trechos):
 | F6 | Nº do ofício e final do SGD: config guarda o último usado ao gerar; ao abrir/limpar, sugere último+1 (mantendo zeros à esquerda). Data: hoje. Editáveis |
 | F7 | Simulador: rota que serve a decisão 10 como PDF (gerada uma vez pelo teste ou no início com Chrome headless `page.pdf`, ou PDF estático gerado por script e versionado com dados inventados). Teste E2E lendo a aba PDF |
 | F8 | Testes para F4, F6 e extração de PDF |
+
+## Parte G: interface em pywebview e pacote instalável (Davi, 27/11)
+
+- Duas telas com HTML, CSS e JS locais no pywebview. A primeira seleciona um modelo salvo e uma aba do Chrome ou um PDF pesquisável. A segunda mostra a prévia editável do Word, os dados do ofício e as pendências. A prévia segue os rótulos do modelo e a regra X11.
+- O config migra o modelo salvo para uma lista. Adicionar exige nove marcadores válidos. Renomear e remover alteram a lista. A data de último uso é atualizada ao gerar o ofício.
+- A leitura reaproveita a extração e a classificação de PDF das abas. A releitura preenche os campos pendentes e preserva as edições. A geração mantém o nome padrão, pede confirmação para substituir um arquivo e oferece abrir o ofício ou a pasta.
+- O menu permite alterar a pasta e criar atalhos. O botão Abrir Chrome eproc usa o mesmo perfil do atalho e verifica a porta 9222 antes de abrir. A primeira execução do executável pergunta se deve criar os atalhos.
+- `python -m repetitivo.app` e `--simulador` continuam disponíveis. `python scripts/empacotar.py` cria `dist/Oficio Liminar.zip` com a distribuição onedir, a interface, os recursos e o driver do Playwright.

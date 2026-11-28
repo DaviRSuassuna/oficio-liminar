@@ -73,8 +73,8 @@ def substituir_trechos(trechos, inicio, fim, valor):
         posicao = limite
 
 
-def preencher_cabecalho(documento, numero_oficio, sgd, data):
-    ano = f"{data.year:04d}" if data else ""
+def preencher_cabecalho(documento, numero_oficio, sgd, data, *, data_previa="", ano_previa=""):
+    ano = f"{data.year:04d}" if data else ano_previa
     for elemento in documento.element.body.xpath(".//w:p"):
         trechos = [Run(trecho, documento) for trecho in elemento.xpath("./w:r")]
         texto = "".join(trecho.text for trecho in trechos)
@@ -84,9 +84,9 @@ def preencher_cabecalho(documento, numero_oficio, sgd, data):
         elif texto.lstrip().startswith("SGD Nº"):
             padrao = r"SGD Nº\s+(?P<ano>[0-9]{4})/09069/(?P<numero>xx)"
             valores = [("numero", sgd), ("ano", ano)]
-        elif data and "Palmas," in texto:
+        elif (data or data_previa) and "Palmas," in texto:
             padrao = rf"Palmas,\s+(?P<data>[0-9]{{1,2}} de (?:{'|'.join(MESES)}) de [0-9]{{4}})"
-            valores = [("data", f"{data.day} de {MESES[data.month - 1]} de {ano}")]
+            valores = [("data", data_previa or f"{data.day} de {MESES[data.month - 1]} de {ano}")]
         else:
             continue
         achado = re.search(padrao, texto)
@@ -140,9 +140,7 @@ def preencher_marcador(documento, trecho, partes):
         ultimo._p.append(elemento)
 
 
-def preencher(modelo, campos, destino, numero_oficio="", sgd="", data="", *, sobrescrever=False):
-    data = validar_data(data)
-    documento = Document(modelo)
+def localizar_marcadores(documento):
     trechos = [Run(elemento, documento) for elemento in documento.element.body.xpath(".//w:r")]
     marcadores = [
         (trecho, trechos[indice - 1] if indice else None)
@@ -155,6 +153,51 @@ def preencher(modelo, campos, destino, numero_oficio="", sgd="", data="", *, sob
     ):
         raise ValueError("O modelo deve ter exatamente 9 marcadores PREENCHER, um por trecho.")
 
+    return marcadores
+
+
+def validar_modelo(modelo):
+    localizar_marcadores(Document(modelo))
+
+
+def previa(modelo):
+    documento = Document(modelo)
+    marcadores = localizar_marcadores(documento)
+    preencher_cabecalho(
+        documento, "{{numero_oficio}}", "{{sgd}}", None, data_previa="{{data}}", ano_previa="{{ano}}"
+    )
+    for campo, (trecho, anterior) in zip(CAMPOS, marcadores):
+        if campo == "documento" and anterior is not None:
+            anterior.text = re.sub(r"\bCPF\b", "{{tipo_documento}}", anterior.text)
+        trecho.text = trecho.text.replace(MARCADOR, "{{" + campo + "}}")
+
+    paragrafos = []
+    for elemento in documento.element.body.xpath(".//w:p"):
+        paragrafo = Paragraph(elemento, documento)
+        alinhamento = paragrafo.alignment
+        if alinhamento is None:
+            alinhamento = paragrafo.style.paragraph_format.alignment
+        trechos = []
+        for elemento_run in elemento.xpath(".//w:r"):
+            run = Run(elemento_run, paragrafo)
+            for indice, texto in enumerate(re.split(r"\{\{([a-z_]+)\}\}", run.text)):
+                if texto:
+                    trechos.append({
+                        "campo" if indice % 2 else "texto": texto,
+                        "negrito": bool(run.bold if run.bold is not None else paragrafo.style.font.bold),
+                        "italico": bool(run.italic if run.italic is not None else paragrafo.style.font.italic),
+                    })
+        paragrafos.append({
+            "alinhamento": {1: "center", 2: "right", 3: "justify"}.get(alinhamento, "left"),
+            "trechos": trechos,
+        })
+    return paragrafos
+
+
+def preencher(modelo, campos, destino, numero_oficio="", sgd="", data="", *, sobrescrever=False):
+    data = validar_data(data)
+    documento = Document(modelo)
+    marcadores = localizar_marcadores(documento)
     preencher_cabecalho(documento, numero_oficio, sgd, data)
     for campo, (trecho, anterior) in zip(CAMPOS, marcadores):
         valor = campos.get(campo) or MARCADOR

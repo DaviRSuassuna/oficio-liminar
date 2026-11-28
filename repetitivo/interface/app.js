@@ -1,0 +1,518 @@
+"use strict";
+
+const $ = id => document.getElementById(id);
+const cabecalho = ["numero_oficio", "sgd", "data"];
+const estado = {
+  modelos: [], modelo: null, abas: [], aba: null, pdf: null, origem: "chrome",
+  rotulos: {}, valores: {}, previa: [], campo: null, ocupado: false, atualizando: false
+};
+const vazio = valor => !valor || ["", "PREENCHER"].includes(valor.trim());
+const arquivo = caminho => caminho.split(/[\\/]/).pop();
+const api = () => window.pywebview.api;
+
+function elemento(tag, classe, texto) {
+  const no = document.createElement(tag);
+  if (classe) no.className = classe;
+  if (texto !== undefined) no.textContent = texto;
+  return no;
+}
+
+function botao(texto, acao, classe) {
+  const no = elemento("button", classe, texto);
+  no.onclick = acao;
+  return no;
+}
+
+let timer;
+function status(texto, erro = false) {
+  clearTimeout(timer);
+  const no = $("status");
+  no.hidden = !texto;
+  no.textContent = texto;
+  no.classList.toggle("erro", erro);
+  if (texto) timer = setTimeout(() => { no.hidden = true; }, erro ? 12000 : 4500);
+}
+
+async function executar(acao, controle) {
+  if (controle) controle.disabled = true;
+  try {
+    await acao();
+  } catch (erro) {
+    status(erro.message || "Não foi possível concluir a operação.", true);
+  } finally {
+    if (controle) controle.disabled = false;
+  }
+}
+
+function tempoDeUso(data) {
+  if (!data) return "nunca usado";
+  const hoje = new Date();
+  const dias = Math.max(0, Math.round((Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()) -
+    Date.parse(data)) / 86400000));
+  if (!dias) return "usado hoje";
+  return dias === 1 ? "usado há 1 dia" : "usado há " + dias + " dias";
+}
+
+function mostrarModelos() {
+  const itens = estado.modelos.map(modelo => {
+    const card = botao("", () => {
+      estado.modelo = modelo;
+      mostrarModelos();
+      atualizarSelecao();
+      $("modelos").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+    }, "modelo");
+    card.setAttribute("aria-pressed", estado.modelo === modelo);
+    const miniatura = elemento("span", "miniatura");
+    miniatura.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 6; i++) miniatura.append(elemento("i"));
+    card.append(miniatura, elemento("strong", "", modelo.nome),
+      elemento("small", "", arquivo(modelo.caminho)),
+      elemento("small", "", tempoDeUso(modelo.ultimo_uso)));
+    return card;
+  });
+  const adicionar = botao("", () => executar(async () => {
+    const modelo = await api().adicionar_modelo();
+    if (!modelo) return;
+    estado.modelo = estado.modelos.find(item => item.caminho === modelo.caminho);
+    if (!estado.modelo) {
+      estado.modelos.push(modelo);
+      estado.modelo = modelo;
+    }
+    mostrarModelos();
+    atualizarSelecao();
+  }, adicionar), "modelo adicionar");
+  const mais = elemento("span", "", "+");
+  mais.setAttribute("aria-hidden", "true");
+  adicionar.append(mais, elemento("strong", "", "Adicionar modelo"));
+  $("modelos").replaceChildren(...itens, adicionar);
+}
+
+function mostrarGerenciador() {
+  const itens = estado.modelos.map(modelo => {
+    const linha = elemento("div", "modelo-gerenciar");
+    const entrada = elemento("input");
+    entrada.value = modelo.nome;
+    entrada.setAttribute("aria-label", "Nome de " + modelo.nome);
+    const salvar = botao("Renomear", () => executar(async () => {
+      await api().renomear_modelo(modelo.caminho, entrada.value);
+      modelo.nome = entrada.value.trim();
+      mostrarModelos();
+      atualizarSelecao();
+      status("Modelo renomeado.");
+    }, salvar));
+    const remover = botao("Remover", () => executar(async () => {
+      await api().remover_modelo(modelo.caminho);
+      estado.modelos = estado.modelos.filter(item => item !== modelo);
+      if (estado.modelo === modelo) estado.modelo = estado.modelos[0] || null;
+      mostrarModelos();
+      atualizarSelecao();
+      mostrarGerenciador();
+      status("Modelo removido da lista.");
+    }, remover));
+    linha.append(entrada, salvar, remover, elemento("small", "", modelo.caminho));
+    return linha;
+  });
+  $("lista-gerenciar").replaceChildren(...(itens.length ? itens : [elemento("p", "", "Nenhum modelo salvo.")]));
+}
+
+function mostrarAbas() {
+  const itens = estado.abas.map(aba => {
+    const item = botao("", () => {
+      estado.aba = aba;
+      mostrarAbas();
+      atualizarSelecao();
+      $("abas").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+    }, "aba");
+    item.disabled = !aba.eh_processo && !aba.eh_pdf;
+    item.setAttribute("aria-pressed", estado.aba === aba);
+    const icone = elemento("span", "icone", aba.eh_processo ? "⚖" : aba.eh_pdf ? "▤" : "○");
+    icone.setAttribute("aria-hidden", "true");
+    const info = elemento("span");
+    const titulo = aba.eh_processo ? aba.titulo : aba.titulo + " (" + aba.dominio + ")";
+    let descricao = "Não é página de processo";
+    if (aba.eh_processo) descricao = "Página de processo detectada";
+    if (aba.eh_pdf) descricao = "PDF aberto no Chrome";
+    info.append(elemento("strong", "", titulo), elemento("small", "", descricao));
+    item.append(icone, info);
+    return item;
+  });
+  $("abas").replaceChildren(...itens);
+}
+
+async function atualizarAbas() {
+  if (estado.atualizando) return;
+  estado.atualizando = true;
+  $("atualizar").disabled = true;
+  $("ajuda-chrome").textContent = "Buscando abas do Chrome…";
+  atualizarSelecao();
+  try {
+    estado.abas = await api().listar_abas();
+    estado.aba = estado.abas.find(aba => aba.id === estado.aba?.id && (aba.eh_processo || aba.eh_pdf)) ||
+      estado.abas.find(aba => aba.eh_processo || aba.eh_pdf) || null;
+    $("ajuda-chrome").textContent = estado.aba ?
+      "Abra o processo no Chrome e clique em Atualizar se a aba não aparecer aqui." :
+      "Abra os detalhes do processo no Chrome e clique em Atualizar.";
+  } catch (erro) {
+    estado.abas = [];
+    estado.aba = null;
+    const mensagem = erro.message || "";
+    $("ajuda-chrome").textContent = mensagem.includes("atalho Chrome eproc") ?
+      "Clique em Abrir Chrome eproc, abra o processo e depois clique em Atualizar." :
+      mensagem || "Não foi possível listar as abas do Chrome.";
+  } finally {
+    estado.atualizando = false;
+    $("atualizar").disabled = false;
+    mostrarAbas();
+    atualizarSelecao();
+  }
+}
+
+function mostrarPDF() {
+  const area = $("arquivo-pdf");
+  area.replaceChildren();
+  if (!estado.pdf) return;
+  const pdf = estado.pdf;
+  const unidades = pdf.tamanho >= 1048576 ? "MB" : "KB";
+  const tamanho = pdf.tamanho / (unidades === "MB" ? 1048576 : 1024);
+  const detalhe = tamanho.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " " + unidades +
+    " · " + pdf.paginas + (pdf.paginas === 1 ? " página" : " páginas") + " · " +
+    (pdf.pesquisavel ? "texto pesquisável ✓" : "sem texto pesquisável");
+  const cartao = elemento("div", "pdf-selecionado");
+  const info = elemento("div");
+  info.append(elemento("strong", "", pdf.nome), elemento("small", pdf.pesquisavel ? "" : "sem-texto", detalhe));
+  const remover = botao("×", () => {
+    estado.pdf = null;
+    mostrarPDF();
+    atualizarSelecao();
+    $("importar").focus();
+  });
+  remover.setAttribute("aria-label", "Remover PDF selecionado");
+  cartao.append(elemento("span", "pdf-icone", "PDF"), info, remover);
+  area.append(elemento("h2", "", "Arquivo selecionado"), cartao);
+}
+
+function trocarOrigem(origem) {
+  estado.origem = origem;
+  for (const modo of ["chrome", "pdf"]) {
+    $("origem-" + modo).setAttribute("aria-pressed", modo === origem);
+    $("painel-" + modo).hidden = modo !== origem;
+  }
+  atualizarSelecao();
+}
+
+function atualizarSelecao() {
+  let fonte = "";
+  if (estado.origem === "chrome" && estado.aba) {
+    fonte = estado.aba.eh_pdf ? "PDF · " + estado.aba.titulo : "⚖ Processo " + (estado.aba.numero || estado.aba.titulo);
+  } else if (estado.origem === "pdf" && estado.pdf) {
+    fonte = "PDF · " + estado.pdf.nome;
+  }
+  for (const id of ["chips-topo", "chips-rodape"]) {
+    $(id).replaceChildren(...[estado.modelo?.nome, fonte].filter(Boolean).map(texto => {
+      const chip = elemento("span", "chip", texto);
+      chip.title = texto;
+      return chip;
+    }));
+  }
+  const pronto = estado.origem === "chrome" ? estado.aba && !estado.atualizando : estado.pdf?.pesquisavel;
+  $("ler").disabled = !estado.modelo || !pronto || estado.ocupado;
+}
+
+const camposProcesso = () => Object.keys(estado.rotulos).filter(campo => !cabecalho.includes(campo));
+const pendencias = () => Object.keys(estado.rotulos).filter(campo => vazio(estado.valores[campo]));
+
+function tipoDocumento() {
+  return (estado.valores.documento || "").replace(/\D/g, "").length === 14 ? "CNPJ" : "CPF";
+}
+
+function atualizarPrevia() {
+  for (const trecho of $("papel").querySelectorAll("[data-campo]")) {
+    const campo = trecho.dataset.campo;
+    if (campo === "tipo_documento") {
+      trecho.textContent = tipoDocumento();
+      continue;
+    }
+    if (campo === "ano") {
+      trecho.textContent = /^\d{2}\/\d{2}\/(\d{4})$/.exec(estado.valores.data?.trim())?.[1] || "…";
+      continue;
+    }
+    const valor = estado.valores[campo];
+    trecho.textContent = vazio(valor) ? "⚠ pendente" : valor;
+    if (campo === "dispositivo" && !vazio(valor)) {
+      const blocos = [];
+      for (const grupo of valor.split(/\r?\n[ \t]*\r?\n/)) {
+        const linhas = grupo.split(/\r?\n/).map(linha => linha.trim()).filter(Boolean);
+        linhas.forEach((linha, indice) => {
+          const anterior = blocos.at(-1);
+          if (indice && !anterior.endsWith(".") && /^\p{Ll}/u.test(linha)) {
+            blocos[blocos.length - 1] += " " + linha;
+          } else {
+            blocos.push(linha);
+          }
+        });
+      }
+      trecho.textContent = blocos.join("\n\n");
+    }
+    trecho.classList.toggle("pendente", vazio(valor));
+    trecho.classList.toggle("ativo", campo === estado.campo);
+    trecho.setAttribute("aria-pressed", campo === estado.campo);
+  }
+}
+
+function montarPrevia() {
+  const paragrafos = estado.previa.map(paragrafo => {
+    const bloco = elemento("p");
+    bloco.style.textAlign = paragrafo.alinhamento;
+    for (const trecho of paragrafo.trechos) {
+      const clicavel = trecho.campo && !["tipo_documento", "ano"].includes(trecho.campo);
+      const no = clicavel ? botao("", () => selecionarCampo(trecho.campo, true), "trecho") :
+        elemento("span", "", trecho.texto);
+      if (trecho.campo) no.dataset.campo = trecho.campo;
+      if (clicavel) no.title = estado.rotulos[trecho.campo];
+      if (trecho.negrito) no.style.fontWeight = "bold";
+      if (trecho.italico) no.style.fontStyle = "italic";
+      bloco.append(no);
+    }
+    return bloco;
+  });
+  $("papel").replaceChildren(...paragrafos);
+}
+
+async function copiar(campo) {
+  const valor = estado.valores[campo];
+  if (vazio(valor)) return;
+  const apoio = elemento("textarea");
+  apoio.value = valor;
+  apoio.style.position = "fixed";
+  apoio.style.opacity = "0";
+  document.body.append(apoio);
+  const foco = document.activeElement;
+  apoio.select();
+  try {
+    if (!document.execCommand("copy")) throw new Error("Não foi possível copiar o campo.");
+    status("Campo copiado.");
+  } finally {
+    apoio.remove();
+    foco?.focus({ preventScroll: true });
+  }
+}
+
+function botaoCopiar(campo) {
+  const no = botao("⧉", () => executar(() => copiar(campo)), "copiar");
+  no.title = "Copiar " + estado.rotulos[campo];
+  no.setAttribute("aria-label", no.title);
+  no.disabled = vazio(estado.valores[campo]);
+  return no;
+}
+
+function montarCampos() {
+  const linhas = camposProcesso().map(campo => {
+    const linha = elemento("div", "linha-campo");
+    linha.dataset.campo = campo;
+    const escolher = botao("", () => selecionarCampo(campo, true));
+    const rotulo = campo === "documento" ? tipoDocumento() : estado.rotulos[campo];
+    escolher.append(elemento("span", "ponto"), elemento("span", "rotulo", rotulo), elemento("span", "valor"));
+    linha.append(escolher, botaoCopiar(campo));
+    return linha;
+  });
+  $("lidos").replaceChildren(...linhas);
+}
+
+function atualizarCampos() {
+  for (const linha of $("lidos").children) {
+    const campo = linha.dataset.campo;
+    const valor = estado.valores[campo];
+    const pendente = vazio(valor);
+    if (campo === "documento") linha.querySelector(".rotulo").textContent = tipoDocumento();
+    linha.querySelector(".ponto").classList.toggle("pendente", pendente);
+    const exibido = linha.querySelector(".valor");
+    exibido.textContent = pendente ? "pendente" : valor;
+    exibido.title = exibido.textContent;
+    exibido.classList.toggle("pendente", pendente);
+    linha.querySelector(".copiar").disabled = pendente;
+  }
+}
+
+function atualizarEditor() {
+  const faltantes = pendencias();
+  const campo = estado.campo;
+  $("contagem").textContent = faltantes.length;
+  $("sem-pendencias").hidden = Boolean(campo) || faltantes.length > 0;
+  $("editor").hidden = !campo;
+  if (!campo) return;
+  const pendente = faltantes.includes(campo);
+  $("rotulo-editor").textContent = campo === "documento" ? tipoDocumento() : estado.rotulos[campo];
+  $("explicacao-editor").textContent = pendente ? "Preencha este campo manualmente." : "Confira ou edite o valor.";
+  $("explicacao-editor").classList.toggle("pendente", pendente);
+  $("posicao").textContent = pendente ? (faltantes.indexOf(campo) + 1) + " de " + faltantes.length : "";
+  $("proximo").hidden = faltantes.length === 0;
+  $("valor-editor").classList.toggle("pendente", pendente);
+  $("entrada-editor").querySelector(".copiar").disabled = pendente;
+}
+
+function alterarCampo(campo, valor, origem) {
+  estado.valores[campo] = valor;
+  if (cabecalho.includes(campo) && origem !== $(campo)) $(campo).value = valor;
+  if (campo === estado.campo && origem !== $("valor-editor")) $("valor-editor").value = valor;
+  if (cabecalho.includes(campo)) $(campo).classList.toggle("pendente", vazio(valor));
+  atualizarPrevia();
+  atualizarEditor();
+  atualizarCampos();
+}
+
+function selecionarCampo(campo, focar = false) {
+  if (estado.campo !== campo || !$("valor-editor")) {
+    estado.campo = campo;
+    const entrada = elemento(campo === "dispositivo" ? "textarea" : "input");
+    entrada.id = "valor-editor";
+    entrada.value = vazio(estado.valores[campo]) ? "" : estado.valores[campo];
+    entrada.addEventListener("input", () => alterarCampo(campo, entrada.value, entrada));
+    $("entrada-editor").replaceChildren(entrada, botaoCopiar(campo));
+  }
+  atualizarEditor();
+  atualizarPrevia();
+  if (focar) {
+    const alvo = cabecalho.includes(campo) ? $(campo) : $("valor-editor");
+    alvo.focus();
+  }
+}
+
+function mostrarRevisao(revisao) {
+  $("selecao").hidden = revisao;
+  $("revisao").hidden = !revisao;
+  for (const id of ["inicio", "chips-topo", "reler"]) $(id).hidden = !revisao;
+  for (const id of ["abrir-pasta", "gerenciar"]) $(id).hidden = revisao;
+}
+
+async function ler(releitura) {
+  if (estado.ocupado) return;
+  estado.ocupado = true;
+  $("selecao").querySelector(".escolhas").inert = true;
+  $("gerenciar").disabled = true;
+  atualizarSelecao();
+  $("reler").disabled = $("gerar").disabled = $("inicio").disabled = true;
+  const controle = $(releitura ? "reler" : "ler");
+  const rotulo = controle.textContent;
+  controle.textContent = "Lendo processo…";
+  try {
+    const atuais = releitura ? Object.fromEntries(camposProcesso().map(campo => [campo, estado.valores[campo] || ""])) : null;
+    const resultado = await api().ler(estado.origem, estado.aba?.id || null, atuais);
+    if (releitura) {
+      for (const [campo, valor] of Object.entries(resultado.valores)) {
+        if (vazio(estado.valores[campo])) alterarCampo(campo, valor);
+      }
+      if (resultado.valores.autos && $("nome-arquivo").value === "Oficio - PREENCHER") {
+        $("nome-arquivo").value = "Oficio - " + resultado.valores.autos;
+      }
+    } else {
+      estado.previa = await api().previa(estado.modelo.caminho);
+      estado.valores = { ...resultado.sugestoes, ...resultado.valores };
+      estado.campo = null;
+      for (const campo of cabecalho) {
+        $(campo).value = estado.valores[campo];
+        $(campo).classList.toggle("pendente", vazio(estado.valores[campo]));
+      }
+      $("nome-arquivo").value = "Oficio - " + (estado.valores.autos || "PREENCHER");
+      montarPrevia();
+      montarCampos();
+      atualizarCampos();
+      mostrarRevisao(true);
+      const primeiro = pendencias()[0];
+      if (primeiro) selecionarCampo(primeiro, true);
+      else {
+        atualizarEditor();
+        atualizarPrevia();
+        $("nome-arquivo").focus();
+      }
+    }
+    const novos = Object.keys(resultado.valores).map(campo => estado.rotulos[campo]);
+    status(novos.length ? "Campos lidos: " + novos.join(", ") + "." : "Nenhum campo novo preenchido.");
+  } catch (erro) {
+    status(erro.message || "Não foi possível ler o processo.", true);
+  } finally {
+    estado.ocupado = false;
+    $("selecao").querySelector(".escolhas").inert = false;
+    $("gerenciar").disabled = false;
+    controle.textContent = rotulo;
+    $("reler").disabled = $("gerar").disabled = $("inicio").disabled = false;
+    atualizarSelecao();
+  }
+}
+
+function ligarAcao(id, acao, fecharMenu = false) {
+  const controle = $(id);
+  controle.onclick = () => executar(async () => {
+    if (fecharMenu) $("config").open = false;
+    const mensagem = await acao();
+    if (mensagem) status(mensagem);
+  }, controle);
+}
+
+$("inicio").onclick = () => {
+  mostrarRevisao(false);
+  mostrarModelos();
+  $("ler").focus();
+};
+$("gerenciar").onclick = () => {
+  mostrarGerenciador();
+  $("dialogo-modelos").showModal();
+};
+$("atualizar").onclick = atualizarAbas;
+$("origem-chrome").onclick = () => trocarOrigem("chrome");
+$("origem-pdf").onclick = () => trocarOrigem("pdf");
+$("importar").onclick = () => executar(async () => {
+  const pdf = await api().importar_pdf();
+  if (!pdf) return;
+  estado.pdf = pdf;
+  mostrarPDF();
+  atualizarSelecao();
+}, $("importar"));
+$("ler").onclick = () => ler(false);
+$("reler").onclick = () => ler(true);
+$("proximo").onclick = () => {
+  const faltantes = pendencias();
+  selecionarCampo(faltantes[(faltantes.indexOf(estado.campo) + 1) % faltantes.length], true);
+};
+for (const campo of cabecalho) {
+  const entrada = $(campo);
+  entrada.addEventListener("focus", () => selecionarCampo(campo));
+  entrada.addEventListener("input", () => alterarCampo(campo, entrada.value, entrada));
+}
+$("gerar").onclick = () => executar(async () => {
+  $("inicio").disabled = $("reler").disabled = true;
+  try {
+    const valores = Object.fromEntries(Object.keys(estado.rotulos).map(campo => [campo, estado.valores[campo] || ""]));
+    const resultado = await api().gerar(estado.modelo.caminho, valores, $("nome-arquivo").value);
+    if (!resultado) return;
+    Object.assign(estado.modelo, resultado.modelo);
+    $("destino").textContent = [resultado.destino, resultado.aviso].filter(Boolean).join(" · ");
+    $("dialogo-gerado").showModal();
+  } finally {
+    $("inicio").disabled = $("reler").disabled = false;
+  }
+}, $("gerar"));
+
+ligarAcao("abrir-chrome", () => api().abrir_chrome());
+ligarAcao("abrir-pasta", () => api().abrir_pasta());
+ligarAcao("abrir-pasta-gerado", () => api().abrir_pasta());
+ligarAcao("abrir-oficio", () => api().abrir_oficio());
+ligarAcao("atalhos-programa", () => api().criar_atalhos_programa(), true);
+ligarAcao("atalho-chrome", () => api().criar_atalho_chrome(), true);
+
+async function escolherPasta() {
+  const pasta = await api().escolher_pasta();
+  if (pasta) return "Pasta de saída: " + pasta;
+}
+ligarAcao("alterar-pasta", escolherPasta, true);
+ligarAcao("pasta-revisao", escolherPasta);
+
+window.addEventListener("pywebviewready", () => executar(async () => {
+  const inicio = await api().iniciar();
+  $("simulador").hidden = !inicio.simulador;
+  estado.modelos = inicio.modelos;
+  estado.modelo = estado.modelos[0] || null;
+  estado.rotulos = inicio.rotulos;
+  mostrarModelos();
+  await atualizarAbas();
+  if (inicio.aviso) status(inicio.aviso, true);
+}), { once: true });

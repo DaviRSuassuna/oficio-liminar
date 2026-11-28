@@ -6,7 +6,7 @@ from urllib.request import urlopen
 
 import pytest
 
-from repetitivo.app import Aplicativo, campos_para_preencher, proximo_numero
+from repetitivo.app import Configuracao, campos_para_preencher, proximo_numero
 from repetitivo.eproc import extrair_texto_pdf, ler_pdf, url_do_pdf
 from repetitivo.extracao import classificar_texto_pdf, extrair_campos
 from repetitivo.simulador import PAGINAS, PRIMEIRO_PROCESSO, servidor
@@ -102,21 +102,11 @@ def test_proxima_numeracao(ultimo, esperado):
 def test_ultimos_numeros_no_config(tmp_path):
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"modelo": "modelo.docx", "pasta": "saida"}), encoding="utf-8")
-    app = SimpleNamespace(
-        config=config, modelo=Mock(), pasta=Mock(), numero_oficio=Mock(), sgd=Mock(),
-        data=Mock(), ultimos_numeros={"numero_oficio": "", "sgd": ""},
-    )
-    Aplicativo.carregar_config(app)
-    app.modelo.set.assert_called_once_with("modelo.docx")
-    app.pasta.set.assert_called_once_with("saida")
-    app.modelo.get.return_value = "modelo.docx"
-    app.pasta.get.return_value = "saida"
-    app.ultimos_numeros.update(numero_oficio="0009", sgd="0015")
-    Aplicativo.salvar_config(app)
-
-    app.ultimos_numeros = {"numero_oficio": "", "sgd": ""}
-    Aplicativo.carregar_config(app)
-    Aplicativo.sugerir_dados_oficio(app)
-    app.numero_oficio.set.assert_called_once_with("0010")
-    app.sgd.set.assert_called_once_with("0016")
-    app.data.set.assert_called_once_with(date.today().strftime("%d/%m/%Y"))
+    configuracao = Configuracao(config)
+    assert configuracao.modelos[0]["caminho"] == "modelo.docx"
+    assert configuracao.dados["pasta"] == "saida"
+    configuracao.dados.update(numero_oficio="0009", sgd="0015")
+    configuracao.salvar()
+    assert Configuracao(config).sugestoes() == {
+        "numero_oficio": "0010", "sgd": "0016", "data": date.today().strftime("%d/%m/%Y"),
+    }

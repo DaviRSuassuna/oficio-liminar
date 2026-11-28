@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'">
+  <title>Ofício de Liminar</title>
+  <link rel="stylesheet" href="estilo.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topo">
+    <button id="inicio" hidden>← Início</button>
+    <strong>Ofício de Liminar</strong>
+    <span id="simulador" hidden>MODO SIMULADOR</span>
+    <div id="chips-topo" class="chips" hidden></div>
+    <div class="ferramentas">
+      <button id="abrir-pasta">Pasta</button>
+      <button id="gerenciar">Gerenciar modelos</button>
+      <button id="reler" hidden>⟳ Reler processo</button>
+      <details id="config">
+        <summary aria-label="Configurações" title="Configurações">⚙</summary>
+        <div class="menu">
+          <button id="atalhos-programa">Criar atalhos na Área de Trabalho e Menu Iniciar</button>
+          <button id="atalho-chrome">Criar atalho do Chrome eproc</button>
+          <button id="alterar-pasta">Alterar pasta de saída</button>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <main id="selecao">
+    <div class="escolhas">
+      <section class="modelos">
+        <div class="titulo"><span class="etapa">1</span><h1>Escolha o modelo</h1><small>Modelos Word salvos</small></div>
+        <div id="modelos" class="grade-modelos"></div>
+      </section>
+      <section class="processos">
+        <div class="titulo">
+          <span class="etapa">2</span><h1>Escolha o processo</h1>
+          <div class="alternador" aria-label="Origem do processo">
+            <button id="origem-chrome" aria-pressed="true">Aba do Chrome</button>
+            <button id="origem-pdf" aria-pressed="false">Importar PDF</button>
+          </div>
+        </div>
+        <div id="painel-chrome" class="painel">
+          <div class="acoes-chrome">
+            <h2>Abas abertas no Chrome</h2>
+            <button id="abrir-chrome">Abrir Chrome eproc</button>
+            <button id="atualizar">⟳ Atualizar</button>
+          </div>
+          <div id="abas" class="abas"></div>
+          <p id="ajuda-chrome" class="ajuda">Abra o processo no Chrome e clique em Atualizar se a aba não aparecer aqui.</p>
+        </div>
+        <div id="painel-pdf" class="painel" hidden>
+          <h2>PDF do processo</h2>
+          <button id="importar" class="importar">
+            <span class="pdf-icone">PDF</span>
+            <strong>Clique para escolher o PDF do processo</strong>
+            <span>Cópia integral ou decisão baixada do eproc</span>
+          </button>
+          <div id="arquivo-pdf"></div>
+          <p class="ajuda ajuda-pdf">PDF escaneado (só imagem) não tem texto para ler. Nesse caso, use a aba do Chrome.</p>
+        </div>
+      </section>
+    </div>
+    <footer class="selecao-rodape">
+      <strong>Selecionado</strong>
+      <div id="chips-rodape" class="chips"></div>
+      <button id="ler" class="principal" disabled>Ler processo e conferir →</button>
+    </footer>
+  </main>
+
+  <main id="revisao" hidden>
+    <section class="previa">
+      <div class="legenda">
+        <h2>Prévia do ofício</h2>
+        <span class="amostra">lido do processo</span>
+        <span class="amostra pendente">pendente</span>
+        <span class="amostra ativo">selecionado</span>
+        <span class="dica">Clique num trecho para editar</span>
+      </div>
+      <article id="papel" aria-label="Documento"></article>
+    </section>
+    <section class="dados">
+      <div class="dados-rolagem">
+        <h2>Dados do ofício</h2>
+        <div class="cabecalho-oficio">
+          <label>Nº do ofício<input id="numero_oficio" autocomplete="off"></label>
+          <label>Nº SGD<input id="sgd" title="Digite apenas o final do SGD" autocomplete="off"></label>
+          <label>Data<input id="data" placeholder="dd/mm/aaaa" autocomplete="off"></label>
+        </div>
+        <h2>Pendências <span id="contagem">0</span></h2>
+        <div id="editor" class="editor">
+          <label id="rotulo-editor" for="valor-editor"></label>
+          <p id="explicacao-editor"></p>
+          <div id="entrada-editor"></div>
+          <div class="editor-rodape">
+            <span id="posicao"></span>
+            <button id="proximo" class="principal">Próximo pendente →</button>
+          </div>
+        </div>
+        <p id="sem-pendencias" class="ajuda" hidden>Todos os campos estão preenchidos.</p>
+        <h2>Lidos do processo</h2>
+        <div id="lidos"></div>
+      </div>
+      <footer class="geracao">
+        <input id="nome-arquivo" aria-label="Nome do arquivo" autocomplete="off">
+        <div>
+          <button id="pasta-revisao" title="Alterar pasta de saída">Pasta</button>
+          <button id="gerar" class="principal">Gerar ofício</button>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <div id="status" role="status" hidden></div>
+
+  <dialog id="dialogo-modelos">
+    <form method="dialog" class="dialogo-topo"><h2>Gerenciar modelos</h2><button aria-label="Fechar">×</button></form>
+    <div id="lista-gerenciar"></div>
+  </dialog>
+  <dialog id="dialogo-gerado">
+    <form method="dialog" class="dialogo-topo"><h2>Ofício gerado</h2><button aria-label="Fechar">×</button></form>
+    <p id="destino"></p>
+    <div class="dialogo-acoes"><button id="abrir-pasta-gerado">Abrir pasta</button><button id="abrir-oficio" class="principal">Abrir ofício</button></div>
+  </dialog>
+</body>
+</html>
