@@ -1,0 +1,173 @@
+﻿from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from playwright.sync_api import sync_playwright
+
+
+RAIZ = Path(__file__).resolve().parents[1]
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(RAIZ))
+
+from repetitivo import atalho, eproc
+from repetitivo.app import API, RECURSOS, Configuracao
+from repetitivo.simulador import PAGINAS, PRIMEIRO_PROCESSO, SEGUNDO_PROCESSO, servidor
+
+
+class DialogosFicticios:
+    def __init__(self, pasta):
+        self.pasta = pasta
+
+    def create_file_dialog(self, _modo, *, file_types=(), **_opcoes):
+        if file_types == ("Modelo Word (*.docx)",):
+            return [str(RECURSOS / "modelo-exemplo.docx")]
+        if file_types == ("PDF (*.pdf)",):
+            return [str(PAGINAS / f"decisao-10-{PRIMEIRO_PROCESSO}.pdf")]
+        return [str(self.pasta)]
+
+    def create_confirmation_dialog(self, _titulo, _mensagem):
+        return True
+
+
+def capturar(pagina, api, executor, pasta):
+    def chamar(metodo, argumentos):
+        # A leitura via CDP usa outro Playwright síncrono e precisa rodar em outra thread.
+        resultado = executor.submit(getattr(api, metodo), *argumentos).result()
+        if metodo == "gerar" and resultado:
+            destino = Path(resultado["destino"])
+            if not destino.is_file():
+                raise RuntimeError("O ofício fictício não foi salvo.")
+            resultado["destino"] = str(Path(r"C:\Exemplo\Oficios") / destino.name)
+        return resultado
+
+    pagina.expose_function("chamarAPI", chamar)
+    pagina.goto((RAIZ / "repetitivo/interface/index.html").as_uri())
+    pagina.evaluate("""metodos => {
+        window.pywebview = { api: Object.fromEntries(metodos.map(
+            metodo => [metodo, (...args) => window.chamarAPI(metodo, args)]
+        )) };
+        window.dispatchEvent(new Event("pywebviewready"));
+    }""", ["iniciar", "listar_abas", "adicionar_modelo", "importar_pdf", "ler", "previa", "gerar"])
+
+    pagina.locator(".modelo.adicionar").click()
+    pagina.locator(".aba").filter(has_text="Página de processo detectada").first.wait_for()
+    pagina.locator("#ler:enabled").wait_for()
+    pagina.screenshot(path=pasta / "inicio.png")
+
+    pagina.locator("#config summary").click()
+    pagina.locator("#manual-usuario").wait_for()
+    pagina.screenshot(path=pasta / "menu.png")
+    pagina.locator("#config summary").click()
+
+    pagina.locator("#origem-pdf").click()
+    pagina.locator("#importar").click()
+    pagina.locator(".pdf-selecionado").wait_for()
+    pagina.screenshot(path=pasta / "pdf.png")
+    pagina.locator("#ler").click()
+    pagina.locator("#revisao").wait_for()
+    pagina.locator('[data-editar="chave"].pendente').click()
+    pagina.locator("#valor-editor.pendente").wait_for()
+    pagina.screenshot(path=pasta / "revisao.png")
+
+    pagina.locator("#valor-editor").fill("TESTE202610")
+    pagina.locator("#gerar").click()
+    pagina.locator("#dialogo-gerado[open]").wait_for()
+    pagina.screenshot(path=pasta / "sucesso.png")
+
+
+def gerar_pdf(navegador, pasta):
+    pagina = navegador.new_page()
+    pagina.goto((pasta / "manual.html").as_uri())
+    pagina.pdf(path=RAIZ / "docs/manual-usuario.pdf", prefer_css_page_size=True, print_background=True)
+    pagina.close()
+    shutil.copyfile(RAIZ / "docs/manual-usuario.pdf", RECURSOS / "manual-usuario.pdf")
+
+
+MANUAL = r"""<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Manual do usuário | Ofício de Liminar</title>
+<style>
+@page { size: A4; margin: 17mm 20mm; }
+* { box-sizing: border-box; }
+body { font: 11pt/1.4 "Segoe UI", Arial, sans-serif; color: #172b45; margin: 0; }
+h1 { font-size: 24pt; margin: 0 0 6pt; }
+h2 { font-size: 13pt; margin: 14pt 0 4pt; }
+p { margin: 0 0 6pt; }
+section + section { break-before: page; }
+figure { margin: 8pt 0 12pt; }
+img { display: block; width: 100%; border: 1px solid #d5dfe9; }
+figcaption { font-size: 9pt; margin-top: 4pt; }
+</style>
+<section>
+<h1>Manual do usuário</h1>
+<p>O Ofício de Liminar lê informações do processo no eproc e preenche o modelo Word do ofício. Confira os dados antes de enviar.</p>
+<h2>Primeira execução e atalhos</h2>
+<p>Abra <strong>Oficio Liminar.exe</strong>. Na primeira execução, escolha se quer criar atalhos na Área de Trabalho e no Menu Iniciar. Você também pode criá-los depois pelo menu da engrenagem.</p>
+<h2>Escolha o modelo e o processo</h2>
+<p>Clique em <strong>Adicionar modelo</strong> e escolha o arquivo Word (.docx). Em <strong>Gerenciar modelos</strong>, você pode renomear ou remover itens da lista. A engrenagem dá acesso ao guia de modelos e ao modelo de exemplo.</p>
+<p>Em <strong>Aba do Chrome</strong>, clique em <strong>Abrir Chrome eproc</strong>. Acesse o eproc, entre com sua conta e abra os detalhes do processo. Volte ao programa, clique em <strong>Atualizar</strong> e selecione a aba certa.</p>
+<figure><img src="inicio.png" alt="Tela inicial com modelo e aba de processo selecionados"><figcaption>Modelo e aba selecionados. As capturas usam dados fictícios do simulador.</figcaption></figure>
+</section>
+<section>
+<h1>Ler o processo</h1>
+<p>Para usar um arquivo baixado, selecione <strong>Importar PDF</strong> e escolha a página impressa do processo ou a decisão. Depois clique em <strong>Ler processo e conferir</strong>.</p>
+<figure><img src="pdf.png" alt="Modo Importar PDF com um arquivo selecionado"><figcaption>Decisão em PDF selecionada para leitura.</figcaption></figure>
+<h2>O que cada origem traz</h2>
+<p>A página do processo fornece juízo, comarca, número dos autos, autor, CPF ou CNPJ e evento. Pela aba do Chrome, o programa também tenta ler a chave. Da decisão, o programa extrai o dispositivo e a unidade consumidora (UC).</p>
+<p>Ao ler a aba de detalhes, o programa também tenta abrir e ler a decisão. Na conferência, <strong>Reler processo</strong> lê a mesma origem e preenche só os campos vazios. Se tiver a página e a decisão em dois PDFs, confira os dados restantes no segundo arquivo e complete os campos manualmente. Escolher outra origem em <strong>Início</strong> inicia uma nova conferência.</p>
+</section>
+<section>
+<h1>Conferir e salvar</h1>
+<p>Clique num trecho destacado da prévia para conferir ou editar. Use <strong>Próximo pendente</strong> para revisar os campos em falta. Confira o nº do ofício, o final do SGD e a data. Quando houver números anteriores válidos, o programa sugere os próximos e usa a data de hoje.</p>
+<figure><img src="revisao.png" alt="Conferência com a chave do processo destacada como pendente"><figcaption>A chave fica pendente ao ler somente a decisão em PDF.</figcaption></figure>
+</section>
+<section>
+<h1>Gerar o ofício</h1>
+<p>Confira o nome do arquivo e clique em <strong>Gerar ofício</strong>. Na primeira vez, escolha a pasta de saída. Depois, o programa usa essa pasta até você alterá-la.</p>
+<figure><img src="sucesso.png" alt="Mensagem Ofício gerado com o caminho do arquivo"><figcaption>A confirmação mostra onde o Word foi salvo. Use <strong>Abrir ofício</strong> ou <strong>Abrir pasta</strong>.</figcaption></figure>
+</section>
+<section>
+<h1>Configurações e problemas comuns</h1>
+<figure><img src="menu.png" alt="Menu da engrenagem com a opção Manual do usuário (PDF)"><figcaption>A engrenagem reúne atalhos, pasta de saída, manual e recursos de modelos.</figcaption></figure>
+<h2>Chrome fechado ou aba ausente</h2>
+<p>Clique em <strong>Abrir Chrome eproc</strong>. Abra os detalhes do processo nessa janela e clique em <strong>Atualizar</strong> no programa.</p>
+<h2>PDF escaneado</h2>
+<p>Se o PDF só tem imagens, use a aba do Chrome ou baixe uma versão com texto pesquisável.</p>
+<h2>O Word saiu com PREENCHER</h2>
+<p>O marcador indica que faltou um valor. Complete o campo na conferência e gere novamente, ou preencha o campo diretamente no Word antes de enviar.</p>
+</section>
+</html>"""
+
+
+def main():
+    chrome = atalho.localizar_chrome()
+    if chrome is None:
+        raise SystemExit("Google Chrome não foi encontrado.")
+
+    with TemporaryDirectory() as temporaria, servidor() as url, sync_playwright() as playwright:
+        pasta = Path(temporaria)
+        config = Configuracao(pasta / "config.json")
+        config.dados.update(numero_oficio="0041", sgd="0127")
+        api = API(config, simulador=True)
+        api._janela = DialogosFicticios(pasta)
+        chromium = playwright.chromium
+        perfil = pasta / "chrome"
+        with chromium.launch_persistent_context(
+            perfil, executable_path=chrome, headless=True, args=["--remote-debugging-port=0"]
+        ) as simulacao:
+            simulacao.pages[0].goto(url)
+            simulacao.new_page().goto(url.replace(PRIMEIRO_PROCESSO, SEGUNDO_PROCESSO))
+            porta = (perfil / "DevToolsActivePort").read_text(encoding="utf-8").splitlines()[0]
+            with patch.object(eproc, "CDP_URL", f"http://127.0.0.1:{porta}"):
+                with chromium.launch(executable_path=chrome, headless=True) as navegador:
+                    pagina = navegador.new_page(viewport={"width": 1280, "height": 810})
+                    with ThreadPoolExecutor(max_workers=1) as executor:
+                        capturar(pagina, api, executor, pasta)
+                    (pasta / "manual.html").write_text(MANUAL, encoding="utf-8")
+                    gerar_pdf(navegador, pasta)
+
+
+if __name__ == "__main__":
+    main()

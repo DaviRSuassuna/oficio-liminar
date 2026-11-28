@@ -8,6 +8,8 @@ dist/
 dados-reais/
 *.pdf
 !/repetitivo/recursos/guia-modelos.pdf
+!/docs/manual-usuario.pdf
+!/repetitivo/recursos/manual-usuario.pdf
 !/simulador/decisao-10-00004560020268270000.pdf
 !/simulador/decisao-10-00007890020268270000.pdf
 *.mhtml

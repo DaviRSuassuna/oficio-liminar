@@ -118,3 +118,21 @@ def test_recursos_incluem_todos_os_marcadores():
     nomes = {marcador[0] for _, _, achados in marcadores for marcador in achados}
     assert nomes == oficio.MARCADORES_NOMEADOS.keys()
     assert all(marcador in pdf for marcador in nomes)
+
+
+def test_manual_esta_disponivel_no_menu(tmp_path, monkeypatch):
+    raiz = RECURSOS.parents[1]
+    manual = RECURSOS / "manual-usuario.pdf"
+    assert (raiz / "docs/manual-usuario.pdf").read_bytes() == manual.read_bytes()
+    interface = raiz / "repetitivo/interface"
+    assert 'id="manual-usuario"' in (interface / "index.html").read_text(encoding="utf-8")
+    assert 'ligarAcao("manual-usuario", () => api().abrir_manual_usuario(), true)' in (
+        interface / "app.js"
+    ).read_text(encoding="utf-8")
+
+    abertos = []
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr("os.startfile", abertos.append)
+    API(Configuracao(None)).abrir_manual_usuario()
+    assert abertos == [tmp_path / "Repetitivo/manual-usuario.pdf"]
+    assert abertos[0].read_bytes() == manual.read_bytes()

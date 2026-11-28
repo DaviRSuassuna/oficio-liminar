@@ -1,5 +1,3 @@
-"""Gera o ícone, o guia, o modelo de exemplo e as decisões fictícias."""
-
 from pathlib import Path
 from struct import pack
 import sys

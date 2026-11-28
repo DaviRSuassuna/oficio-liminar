@@ -43,7 +43,7 @@ def parsear_autor_e_documento(bloco_autor, texto):
         if not cabecalho:
             return None, None
         bloco = re.split(r"(?im)^\s*(?:Eventos|RÉU\s*$)", texto[cabecalho.end():], maxsplit=1)[0]
-        # Só corta por coluna no texto alinhado com espaços; no PDF cada parte vem na própria linha.
+        # D4 e D5: no PDF, cada parte vem na própria linha, sem alinhamento por coluna.
         coluna_reu = re.search(r"(?i)(?:\t| {2,})RÉU\b", cabecalho[0])
         if coluna_reu:
             bloco = "\n".join(linha[:coluna_reu.start()] for linha in bloco.splitlines())
@@ -117,7 +117,7 @@ def classificar_texto_pdf(texto, titulo):
 
 
 def identificar_evento_decisao(texto):
-    # No PDF da página, cada evento começa com o número sozinho (ou seguido da data) numa linha.
+    # D6: no PDF da página, o evento começa com o número sozinho ou seguido da data na mesma linha.
     atual, encontrados = None, []
     for linha in (texto or "").splitlines():
         inicio = re.match(r"^\s*(\d{1,4})\s*(?:\d{2}/\d{2}/\d{4}.*)?$", linha)

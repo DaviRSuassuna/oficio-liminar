@@ -1,5 +1,3 @@
-"""Converte um modelo legado de ofício para marcadores com nome."""
-
 import argparse
 from pathlib import Path
 import sys

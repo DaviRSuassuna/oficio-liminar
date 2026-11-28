@@ -1,0 +1,73 @@
+﻿# Ofício de Liminar
+
+O Ofício de Liminar ajuda a montar o ofício da PGE-TO à SEFAZ sobre liminares de ICMS em microgeração. Ele lê uma aba do eproc ou um PDF pesquisável, mostra os campos para conferência e salva um novo arquivo Word a partir do modelo escolhido.
+
+## Usar o executável
+
+Abra `Oficio Liminar.exe` no Windows. Se quiser, crie os atalhos oferecidos na primeira execução. Adicione o modelo Word e escolha a aba pelo botão **Abrir Chrome eproc** ou importe um PDF. Entre no eproc pelo Chrome quando usar a aba. Confira os campos, escolha a pasta e clique em **Gerar ofício**. Veja o [manual do usuário](docs/manual-usuario.pdf) e o [guia de modelos](repetitivo/recursos/guia-modelos.pdf).
+
+## Rodar pelo código
+
+Na raiz do projeto, com Python 3 e Chrome instalados no Windows:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m repetitivo.app
+```
+
+Para testar com processos fictícios, rode `.venv\Scripts\python -m repetitivo.simulador` em outro terminal. Abra o app com `.venv\Scripts\python -m repetitivo.app --simulador`, clique em **Abrir Chrome eproc** e abra nesse Chrome um dos endereços mostrados no terminal do simulador. Atualize a lista de abas no app.
+
+## Testar, gerar recursos e empacotar
+
+```powershell
+.venv\Scripts\python -m pytest tests -q -p no:cacheprovider
+.venv\Scripts\python scripts/gerar_recursos.py
+.venv\Scripts\python scripts/gerar_manual.py
+.venv\Scripts\python scripts/empacotar.py
+```
+
+O teste de ponta a ponta e a geração do manual usam Chrome headless e portas locais. O executável sai em `dist/Oficio Liminar.exe`.
+
+## O que é cada coisa
+
+| Caminho | Função |
+|---|---|
+| `AGENTS.md` | Instruções de trabalho no projeto. |
+| `requirements.txt` | Dependências do projeto. |
+| `repetitivo/` | Pacote do aplicativo. |
+| `repetitivo/__init__.py` | Inicializa o pacote Python. |
+| `repetitivo/app.py` | Abre a janela, gerencia a configuração e expõe a API da interface. |
+| `repetitivo/atalho.py` | Localiza e abre o Chrome e cria atalhos no Windows. |
+| `repetitivo/eproc.py` | Lista abas e lê páginas e PDFs. |
+| `repetitivo/extracao.py` | Identifica os campos do processo no texto. |
+| `repetitivo/oficio.py` | Valida e preenche o modelo Word. |
+| `repetitivo/simulador.py` | Serve processos fictícios para teste. |
+| `repetitivo/interface/` | Arquivos da janela do aplicativo. |
+| `repetitivo/interface/index.html` | Estrutura das telas e menus. |
+| `repetitivo/interface/app.js` | Interações da janela e chamadas à API Python. |
+| `repetitivo/interface/estilo.css` | Estilos da janela. |
+| `repetitivo/recursos/` | Ícones, PDFs de ajuda e modelo de exemplo incluídos no executável. |
+| `scripts/` | Ferramentas de manutenção e empacotamento. |
+| `scripts/converter_modelo.py` | Converte o modelo legado para marcadores nomeados. |
+| `scripts/gerar_recursos.py` | Gera ícones, guia de modelos, modelo de exemplo e decisões fictícias. |
+| `scripts/gerar_manual.py` | Captura a interface e gera as duas cópias do manual. |
+| `scripts/empacotar.py` | Gera o executável com PyInstaller. |
+| `simulador/` | Páginas HTML e decisões PDF fictícias. |
+| `simulador/processo.html` | Página de detalhes do processo fictício. |
+| `simulador/decisao-4.html` | Documento fictício do evento 4. |
+| `simulador/decisao-10.html` | Decisão fictícia do evento 10. |
+| `tests/` | Testes automatizados. |
+| `tests/fixtures/` | Textos fictícios usados nos testes. |
+| `tests/test_prototipo.py` | Testa extração e preenchimento do modelo legado. |
+| `tests/test_simulador.py` | Testa o Chrome com o simulador e a geração do Word. |
+| `tests/test_parte_f.py` | Testa a leitura de PDFs e o preenchimento de campos vazios. |
+| `tests/test_parte_g.py` | Testa configuração, modelos e geração pela API. |
+| `tests/test_parte_h.py` | Testa modelos com marcadores nomeados e recursos de ajuda. |
+| `docs/` | Manual e documentação do projeto. |
+| [docs/regras-negocio.md](docs/regras-negocio.md) | Regras de negócio, fontes e dúvidas. |
+| [docs/specs/](docs/specs/) | Especificações do projeto. |
+| `referencia/` | Material original de consulta. |
+| `referencia/extracao_eproc_jp_original.py` | Script original do JP, guardado para consulta. |
+| `dados-reais/` | Arquivos reais de teste, ignorados pelo Git. |
+

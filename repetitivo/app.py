@@ -166,12 +166,19 @@ class API:
         return "Atalhos criados na Área de Trabalho e no Menu Iniciar."
 
     def abrir_guia_modelos(self):
-        guia = RECURSOS / "guia-modelos.pdf"
+        self._abrir_pdf_recurso("guia-modelos.pdf")
+
+    def abrir_manual_usuario(self):
+        self._abrir_pdf_recurso("manual-usuario.pdf")
+
+    def _abrir_pdf_recurso(self, nome):
+        pdf = RECURSOS / nome
+        # O PyInstaller onefile remove os recursos extraídos quando o aplicativo fecha.
         pasta = Path(os.environ["LOCALAPPDATA"]) / "Repetitivo"
         pasta.mkdir(parents=True, exist_ok=True)
-        copia = pasta / guia.name
-        if not copia.exists() or copia.read_bytes() != guia.read_bytes():
-            copyfile(guia, copia)
+        copia = pasta / nome
+        if not copia.exists() or copia.read_bytes() != pdf.read_bytes():
+            copyfile(pdf, copia)
         os.startfile(copia)
 
     def salvar_modelo_exemplo(self):

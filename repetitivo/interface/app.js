@@ -223,6 +223,7 @@ const camposProcesso = () => estado.usados.filter(campo => !cabecalho.includes(c
 const pendencias = () => estado.usados.filter(campo => vazio(estado.valores[campo]));
 
 function tipoDocumento() {
+  // X11: o documento de pessoa jurídica muda o rótulo do ofício para CNPJ.
   const tamanho = (estado.valores.documento || "").replace(/\D/g, "").length;
   if (tamanho === 14) return "CNPJ";
   return tamanho === 11 || !estado.nomeados ? "CPF" : "";
@@ -530,6 +531,7 @@ ligarAcao("abrir-pasta-gerado", () => api().abrir_pasta());
 ligarAcao("abrir-oficio", () => api().abrir_oficio());
 ligarAcao("atalhos-programa", () => api().criar_atalhos_programa(), true);
 ligarAcao("guia-modelos", () => api().abrir_guia_modelos(), true);
+ligarAcao("manual-usuario", () => api().abrir_manual_usuario(), true);
 ligarAcao("modelo-exemplo", () => api().salvar_modelo_exemplo(), true);
 
 async function escolherPasta() {

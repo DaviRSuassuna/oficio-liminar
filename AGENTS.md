@@ -1,27 +1,26 @@
-# AGENTS.md (RASCUNHO, aguardando aprovação)
+﻿Siga integralmente D:\BRAIN\agentes\codex-global.md (leia com Get-Content -Encoding UTF8).
 
-## O que é
-Automação para o JP (amigo do Davi): lê um processo aberto no eproc pelo Chrome e monta
-o ofício padrão da PGE-TO à SEFAZ (liminar de ICMS sobre microgeração) no modelo Word. App desktop, só na máquina do JP.
-O Davi constrói e depois ensina o JP a manter: código simples e legível pesa mais que esperteza.
+# AGENTS.md
 
-## Stack (proposta, nada instalado ainda)
-- Python 3 no Windows
-- Playwright (`playwright.sync_api`), conectado ao Chrome por CDP na porta 9222
-- Interface desktop: tkinter, empacotada com PyInstaller
-- Word: python-docx, preenchendo os marcadores "PREENCHER" do modelo
+O Ofício de Liminar ajuda o JP a preencher o modelo Word da PGE-TO à SEFAZ com dados do eproc. O app roda no Windows. Priorize código simples de manter.
 
-## Comandos (a confirmar quando o projeto existir)
-- Abrir o Chrome com depuração: `chrome.exe --remote-debugging-port=9222 --user-data-dir=<pasta>`
-- Instalar: `pip install playwright python-docx`
-- Rodar: `python extracao_eproc.py`
+## Stack
 
-## Estrutura
-- `referencia/extracao_eproc_jp_original.py`: script do JP como chegou pelo WhatsApp. Só para consulta, não executar.
-- `docs/regras-negocio.md`: regras com fonte e dúvidas.
-- `dados-reais/`: modelo Word, página e decisão reais para teste. Ignorada pelo git, nunca versionar.
+Python 3, pywebview com Edge WebView2, Playwright com Chrome via CDP na porta 9222, pypdf, python-docx e PyInstaller em modo onefile.
 
-## Regras do projeto
-- Processos têm nome, CPF/CNPJ e decisões judiciais: nunca versionar páginas reais, PDFs ou saídas com dados pessoais. Exemplos de teste precisam ser anonimizados.
-- Sem login automático no eproc: o usuário faz login e o script só lê a aba aberta.
-- Ver BRAIN: [[fluxo-claude-codex]], [[git-commits-pr]].
+## Comandos na raiz
+
+- Instalar: `.venv\Scripts\python -m pip install -r requirements.txt`
+- Rodar: `.venv\Scripts\python -m repetitivo.app`
+- Simular: `.venv\Scripts\python -m repetitivo.simulador` e `.venv\Scripts\python -m repetitivo.app --simulador`
+- Testar: `.venv\Scripts\python -m pytest tests -q -p no:cacheprovider`
+- Empacotar: `.venv\Scripts\python scripts/empacotar.py`
+
+## Estrutura e regras
+
+- `repetitivo/` contém o app, a interface e os recursos. `simulador/` e `tests/` usam dados fictícios.
+- `scripts/` gera recursos, manual e executável. `docs/` reúne regras, specs e manual.
+- `referencia/extracao_eproc_jp_original.py` é só para consulta. Não execute.
+- Guarde páginas, PDFs e saídas com dados pessoais em `dados-reais/`, fora do Git. Use exemplos fictícios nos testes.
+- O usuário entra no eproc pelo Chrome. O app lê a aba aberta, sem login automático.
+- Ver BRAIN: [[fluxo-claude-codex]] e [[git-commits-pr]].
