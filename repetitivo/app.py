@@ -323,7 +323,9 @@ def main():
     appdata = os.environ.get("APPDATA")
     caminho = Path(appdata) / "Repetitivo" / "config.json" if appdata else None
     api = API(Configuracao(caminho), simulador=argumentos.simulador)
-    if sys.platform == "win32":
+    # Só no executável: rodando pelo pythonw, um ID explícito desliga a janela do atalho
+    # que a abriu e a barra de tarefas volta a mostrar o ícone do Python.
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Repetitivo.OficioLiminar")
     pagina = Path(__file__).with_name("interface") / "index.html"
