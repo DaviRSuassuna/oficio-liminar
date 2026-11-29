@@ -5,7 +5,7 @@ import sys
 
 
 RAIZ = Path(__file__).resolve().parents[1]
-NOME = "Oficio Liminar"
+NOME = "ALO"
 
 
 def main():

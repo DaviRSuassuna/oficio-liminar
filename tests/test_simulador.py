@@ -65,7 +65,7 @@ def test_comando_atalho_programa(tmp_path):
     comando = comando_atalho_programa(raiz)
     assert comando[0] == "powershell.exe"
     script = comando[-1]
-    assert "Ofício Liminar.lnk" in script
+    assert "ALO.lnk" in script
     assert f"$atalho.TargetPath = '{raiz / '.venv' / 'Scripts' / 'pythonw.exe'}'" in script
     assert "$atalho.Arguments = '-m repetitivo.app'" in script
     assert f"$atalho.WorkingDirectory = '{raiz}'" in script

@@ -1,14 +1,14 @@
-﻿# Ofício de Liminar
+﻿# ALO · Assistente de Liminares e Ofícios
 
-O Ofício de Liminar ajuda a montar o ofício da PGE-TO à SEFAZ sobre liminares de ICMS em microgeração. Ele lê uma aba do eproc ou um PDF pesquisável, mostra os campos para conferência e salva um novo arquivo Word a partir do modelo escolhido.
+O ALO ajuda a montar o ofício da PGE-TO à SEFAZ sobre liminares de ICMS em microgeração. Ele lê uma aba do eproc ou um PDF pesquisável, mostra os campos para conferência e salva um novo arquivo Word a partir do modelo escolhido.
 
 ## Instalar
 
-Extraia `Oficio Liminar.zip` e dê dois cliques em `Instalar.cmd`. Escolha a pasta e os atalhos (Área de Trabalho e Menu Iniciar). O instalador baixa o Python oficial, se faltar, e as bibliotecas do programa, por isso precisa de internet. A pasta instalada leva o código-fonte e a documentação.
+Extraia `ALO.zip` e dê dois cliques em `Instalar.cmd`. Escolha a pasta e os atalhos (Área de Trabalho e Menu Iniciar). O instalador baixa o Python oficial, se faltar, e as bibliotecas do programa, por isso precisa de internet. A pasta instalada leva o código-fonte e a documentação.
 
 O programa roda pelo Python oficial, que é assinado, porque o Controle Inteligente de Aplicativos do Windows 11 bloqueia executáveis sem assinatura, como os gerados pelo PyInstaller.
 
-Para gerar o zip: `git archive --format=zip --prefix="Oficio Liminar/" -o "dist/Oficio Liminar.zip" HEAD`.
+Para gerar o zip: `git archive --format=zip --prefix="ALO/" -o "dist/ALO.zip" HEAD`.
 
 Depois de instalado, adicione o modelo Word e escolha a aba pelo botão **Abrir Chrome eproc** ou importe um PDF. Confira os campos, escolha a pasta e clique em **Gerar ofício**. Veja o [manual do usuário](docs/manual-usuario.pdf) e o [guia de modelos](repetitivo/recursos/guia-modelos.pdf).
 
@@ -33,7 +33,7 @@ Para testar com processos fictícios, rode `.venv\Scripts\python -m repetitivo.s
 .venv\Scripts\python scripts/empacotar.py
 ```
 
-O teste de ponta a ponta e a geração do manual usam Chrome headless e portas locais. O executável sai em `dist/Oficio Liminar.exe`.
+O teste de ponta a ponta e a geração do manual usam Chrome headless e portas locais. O executável sai em `dist/ALO.exe`.
 
 ## O que é cada coisa
 

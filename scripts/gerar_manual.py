@@ -110,7 +110,7 @@ def gerar_pdf(navegador, pasta):
 
 
 MANUAL = r"""<!doctype html>
-<html lang="pt-BR"><meta charset="utf-8"><title>Manual do usuário | Ofício de Liminar</title>
+<html lang="pt-BR"><meta charset="utf-8"><title>Manual do usuário | ALO</title>
 <style>
 @page { size: A4; margin: 17mm 20mm; }
 * { box-sizing: border-box; }
@@ -125,9 +125,9 @@ figcaption { font-size: 9pt; margin-top: 4pt; }
 </style>
 <section>
 <h1>Manual do usuário</h1>
-<p>O Ofício de Liminar lê informações do processo no eproc e preenche o modelo Word do ofício. Confira os dados antes de enviar.</p>
+<p>O ALO (Assistente de Liminares e Ofícios) lê informações do processo no eproc e preenche o modelo Word do ofício. Confira os dados antes de enviar.</p>
 <h2>Primeira execução e atalhos</h2>
-<p>Abra <strong>Oficio Liminar.exe</strong>. Na primeira execução, escolha se quer criar atalhos na Área de Trabalho e no Menu Iniciar. Você também pode criá-los depois pelo menu da engrenagem.</p>
+<p>Abra <strong>Instalar.cmd</strong> no zip do ALO e escolha a pasta e os atalhos na Área de Trabalho e no Menu Iniciar. Depois, abra o ALO pelo atalho. Você também pode criar os atalhos pelo menu da engrenagem.</p>
 <h2>Escolha o modelo e o processo</h2>
 <p>Clique em <strong>Adicionar modelo</strong> e escolha o arquivo Word (.docx). Em <strong>Gerenciar modelos</strong>, você pode renomear ou remover itens da lista. A engrenagem dá acesso ao guia de modelos e ao modelo de exemplo.</p>
 <p>Em <strong>Aba do Chrome</strong>, clique em <strong>Abrir Chrome eproc</strong>. Acesse o eproc, entre com sua conta e abra os detalhes do processo. Volte ao programa, clique em <strong>Atualizar</strong> e selecione a aba certa.</p>

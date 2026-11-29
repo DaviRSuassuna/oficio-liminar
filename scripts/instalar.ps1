@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 $origem = Split-Path -Parent $PSScriptRoot
-$nome = 'Ofício Liminar'
+$nome = 'ALO'
 $versaoPython = '3.14'
 
 function Mostrar-Opcoes {
@@ -18,11 +18,11 @@ function Mostrar-Opcoes {
     $janela.Controls.Add((New-Object Windows.Forms.Label -Property @{
         Text = 'Pasta de instalação:'; Left = 15; Top = 15; Width = 470 }))
     $pasta = New-Object Windows.Forms.TextBox -Property @{
-        Left = 15; Top = 38; Width = 380; Text = (Join-Path $env:LOCALAPPDATA 'Programs\Oficio Liminar') }
+        Left = 15; Top = 38; Width = 380; Text = (Join-Path $env:LOCALAPPDATA 'Programs\ALO') }
     $procurar = New-Object Windows.Forms.Button -Property @{ Text = 'Procurar...'; Left = 405; Top = 36; Width = 85 }
     $procurar.Add_Click({
         $dialogo = New-Object Windows.Forms.FolderBrowserDialog
-        if ($dialogo.ShowDialog() -eq 'OK') { $pasta.Text = Join-Path $dialogo.SelectedPath 'Oficio Liminar' }
+        if ($dialogo.ShowDialog() -eq 'OK') { $pasta.Text = Join-Path $dialogo.SelectedPath 'ALO' }
     })
     $area = New-Object Windows.Forms.CheckBox -Property @{
         Text = 'Criar atalho na Área de Trabalho'; Left = 15; Top = 80; Width = 470; Checked = $true }

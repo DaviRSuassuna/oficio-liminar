@@ -149,7 +149,7 @@ def test_pdf_sem_texto_exibe_metadados(tmp_path):
 @pytest.mark.parametrize("frozen", [False, True])
 @pytest.mark.parametrize("menu_iniciar", [False, True])
 def test_atalhos_do_programa(tmp_path, monkeypatch, frozen, menu_iniciar):
-    exe = tmp_path / "Oficio Liminar.exe"
+    exe = tmp_path / "ALO.exe"
     monkeypatch.setattr(sys, "frozen", frozen, raising=False)
     monkeypatch.setattr(sys, "executable", str(exe))
     script = atalho.comando_atalho_programa(tmp_path, menu_iniciar=menu_iniciar)[-1]

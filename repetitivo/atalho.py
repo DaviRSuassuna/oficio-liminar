@@ -36,7 +36,7 @@ def comando_atalho_programa(raiz=RAIZ, *, menu_iniciar=False):
         executavel = raiz / ".venv" / "Scripts" / "pythonw.exe"
         pasta, argumentos = raiz, "-m repetitivo.app"
         icone = raiz / "repetitivo" / "recursos" / "icone.ico"
-    return comando_windows("Ofício Liminar", executavel, argumentos, pasta, icone,
+    return comando_windows("ALO", executavel, argumentos, pasta, icone,
                            menu_iniciar=menu_iniciar)
 
 
@@ -88,8 +88,8 @@ def abrir_chrome(url=None):
 def criar_atalho_programa():
     if not getattr(sys, "frozen", False) and not (RAIZ / ".venv" / "Scripts" / "pythonw.exe").is_file():
         raise RuntimeError("O pythonw.exe do ambiente .venv não foi encontrado.")
-    executar_comando(comando_atalho_programa(), "Ofício Liminar")
-    executar_comando(comando_atalho_programa(menu_iniciar=True), "Ofício Liminar")
+    executar_comando(comando_atalho_programa(), "ALO")
+    executar_comando(comando_atalho_programa(menu_iniciar=True), "ALO")
 
 
 def executar_comando(comando, nome):

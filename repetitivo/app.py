@@ -17,7 +17,7 @@ from .extracao import extrair_campos
 from .simulador import HOST
 
 
-TITULO = "Ofício de Liminar"
+TITULO = "ALO · Assistente de Liminares e Ofícios"
 ERROS_MODELO = (PackageNotFoundError, BadZipFile, XMLSyntaxError, OSError, KeyError)
 DADOS_OFICIO = oficio.DADOS_OFICIO
 RECURSOS = atalho.ICONE.parent
