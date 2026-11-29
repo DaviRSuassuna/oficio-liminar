@@ -6,7 +6,7 @@ from urllib.request import urlopen
 
 import pytest
 
-from repetitivo.app import Configuracao, campos_para_preencher, proximo_numero
+from repetitivo.app import API, Configuracao, campos_para_preencher
 from repetitivo.eproc import extrair_texto_pdf, ler_pdf, url_do_pdf
 from repetitivo.extracao import classificar_texto_pdf, extrair_campos
 from repetitivo.simulador import PAGINAS, PRIMEIRO_PROCESSO, servidor
@@ -96,12 +96,7 @@ RÉU
     }
 
 
-@pytest.mark.parametrize("ultimo, esperado", [("0009", "0010"), ("099", "100"), ("999", "1000"), ("", "")])
-def test_proxima_numeracao(ultimo, esperado):
-    assert proximo_numero(ultimo) == esperado
-
-
-def test_ultimos_numeros_no_config(tmp_path):
+def test_numeros_salvos_nao_sao_sugeridos(tmp_path, monkeypatch):
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"modelo": "modelo.docx", "pasta": "saida"}), encoding="utf-8")
     configuracao = Configuracao(config)
@@ -109,6 +104,9 @@ def test_ultimos_numeros_no_config(tmp_path):
     assert configuracao.dados["pasta"] == "saida"
     configuracao.dados.update(numero_oficio="0009", sgd="0015")
     configuracao.salvar()
-    assert Configuracao(config).sugestoes() == {
-        "numero_oficio": "0010", "sgd": "0016", "data": date.today().strftime("%d/%m/%Y"),
-    }
+    api = API(Configuracao(config))
+    monkeypatch.setattr(api, "ultimo_aviso_sgd", lambda _: {})
+    monkeypatch.setattr("repetitivo.eproc.ler_processo", lambda **_: ("", {}, "", None))
+    resultado = api.ler(["aba"], False)
+    assert resultado["sugestoes"] == {"data": date.today().strftime("%d/%m/%Y")}
+    assert {"numero_oficio", "sgd"}.isdisjoint(resultado["valores"])

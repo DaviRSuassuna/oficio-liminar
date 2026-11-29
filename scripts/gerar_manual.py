@@ -14,7 +14,7 @@ if __name__ == "__main__" and not __package__:
 
 from repetitivo import atalho, eproc
 from repetitivo.app import API, RECURSOS, Configuracao
-from repetitivo.simulador import PAGINAS, PRIMEIRO_PROCESSO, SEGUNDO_PROCESSO, servidor
+from repetitivo.simulador import PAGINAS, PRIMEIRO_PROCESSO, PROCESSOS, SEGUNDO_PROCESSO, servidor
 
 
 class DialogosFicticios:
@@ -55,24 +55,39 @@ def capturar(pagina, api, dialogos, executor, pasta):
         )) };
         window.dispatchEvent(new Event("pywebviewready"));
     }""", ["iniciar", "listar_abas", "adicionar_modelo", "importar_pdf", "ler",
-           "ler_outro_pdf", "previa", "gerar", "ultimo_aviso_sgd"])
+           "ler_outro_pdf", "previa", "gerar", "ultimo_aviso_sgd", "pasta_saida"])
 
     pagina.locator(".modelo.adicionar").click()
     pagina.locator(".aba").filter(has_text="Página do processo").first.wait_for()
     pagina.locator("#ler:enabled").wait_for()
     captura("inicio.png")
 
-    pagina.locator("#config summary").click()
-    pagina.locator("#manual-usuario").wait_for()
-    captura("menu.png")
-    pagina.locator("#config summary").click()
+    pagina.locator("#config").click()
+    pagina.get_by_text("não definida", exact=True).wait_for()
+    captura("configuracoes.png")
+    pagina.locator("#voltar-config").click()
 
-    pagina.locator("#origem-pdf").click()
     pagina.locator("#importar").click()
     pagina.locator(".pdf-selecionado").wait_for()
+    for marcada in pagina.locator(".aba input:checked").all():
+        marcada.uncheck()
+    autos = PROCESSOS[PRIMEIRO_PROCESSO][0]
+    pagina.locator(".aba").filter(has_text=autos).locator("input").check()
+    pagina.locator("#ler:enabled").wait_for()
     captura("pdf.png")
     pagina.locator("#ler").click()
+    pagina.locator("#chips-topo").get_by_text(dialogos.pdf.name, exact=False).wait_for()
+    pagina.locator("#reler").click()
+    pagina.locator("#reler:enabled").wait_for()
+    pagina.locator("#config").click()
+    pagina.locator("#voltar-config").click()
     pagina.locator("#revisao").wait_for()
+    pagina.locator("#inicio").click()
+    pagina.locator(".aba input:checked").uncheck()
+    pagina.locator("#ler").click()
+    pagina.locator("#revisao").wait_for()
+    pagina.locator("#numero_oficio.pendente").wait_for()
+    pagina.locator("#sgd.pendente").wait_for()
     pagina.locator('[data-editar="chave"].pendente').click()
     pagina.locator("#valor-editor.pendente").wait_for()
     captura("revisao.png")
@@ -90,13 +105,13 @@ def capturar(pagina, api, dialogos, executor, pasta):
     pagina.locator(".pdf-selecionado").get_by_text(dialogos.pdf.name).wait_for()
     pagina.locator("#ler").click()
     pagina.locator('[data-editar="uc"].pendente').wait_for()
-    autos = pagina.locator('[data-editar="autos"]')
-    numero = autos.inner_text()
+    autos_lidos = pagina.locator('[data-editar="autos"]')
+    numero = autos_lidos.inner_text()
     dialogos.pdf = decisao
     pagina.locator("#ler-outro-pdf").click()
     pagina.locator('[data-editar="dispositivo"]:not(.pendente)').wait_for()
     pagina.locator('[data-editar="uc"]:not(.pendente)').click()
-    if autos.inner_text() != numero:
+    if autos_lidos.inner_text() != numero:
         raise RuntimeError("A leitura da decisão alterou o número do processo.")
     captura("outro-pdf.png")
 
@@ -127,20 +142,20 @@ figcaption { font-size: 9pt; margin-top: 4pt; }
 <h1>Manual do usuário</h1>
 <p>O ALO (Assistente de Liminares e Ofícios) lê informações do processo no eproc e preenche o modelo Word do ofício. Confira os dados antes de enviar.</p>
 <h2>Primeira execução e atalhos</h2>
-<p>Abra <strong>Instalar.cmd</strong> no zip do ALO e escolha a pasta e os atalhos na Área de Trabalho e no Menu Iniciar. Depois, abra o ALO pelo atalho. Você também pode criar os atalhos pelo menu da engrenagem.</p>
+<p>Abra <strong>Instalar.cmd</strong> no zip do ALO e escolha a pasta e os atalhos na Área de Trabalho e no Menu Iniciar. Depois, abra o ALO pelo atalho. Você também pode criar os atalhos em <strong>Configurações</strong>.</p>
 <h2>Escolha o modelo e o processo</h2>
-<p>Clique em <strong>Adicionar modelo</strong> e escolha o arquivo Word (.docx). Em <strong>Gerenciar modelos</strong>, você pode renomear ou remover itens da lista. A engrenagem dá acesso ao guia de modelos e ao modelo de exemplo.</p>
-<p>Em <strong>Aba do Chrome</strong>, clique em <strong>Abrir Chrome eproc</strong>. Acesse o eproc, entre com sua conta e abra os detalhes do processo. Volte ao programa, clique em <strong>Atualizar</strong> e selecione a aba certa.</p>
+<p>Clique em <strong>Adicionar modelo</strong> e escolha o arquivo Word (.docx). Use <strong>Editar</strong>, ao lado de <strong>Escolha o modelo</strong>, para renomear ou remover itens da lista.</p>
+<p>Em <strong>Abas do Chrome</strong>, clique em <strong>Abrir Chrome eproc</strong>. Acesse o eproc, entre com sua conta e abra os detalhes do processo. Volte ao programa, clique em <strong>Atualizar</strong> e marque as abas desejadas.</p>
 <figure><img src="inicio.png" alt="Tela inicial com modelo e aba de processo selecionados"><figcaption>Modelo e aba selecionados. As capturas usam dados fictícios do simulador.</figcaption></figure>
 </section>
 <section>
 <h1>Ler o processo</h1>
-<p>Para usar um arquivo baixado, selecione <strong>Importar PDF</strong> e escolha a página impressa do processo ou a decisão. Depois clique em <strong>Ler e conferir</strong>.</p>
-<figure><img src="pdf.png" alt="Modo Importar PDF com um arquivo selecionado"><figcaption>Decisão em PDF selecionada para leitura.</figcaption></figure>
+<p>Em <strong>PDF</strong>, escolha a página impressa do processo ou a decisão baixada. Você pode ler abas do Chrome, um PDF pesquisável ou ambos juntos. Confira as fontes em <strong>Selecionado</strong> e clique em <strong>Ler e conferir</strong>.</p>
+<figure><img src="pdf.png" alt="Aba do Chrome e PDF selecionados"><figcaption>Aba do processo e decisão em PDF selecionadas para leitura.</figcaption></figure>
 <h2>O que cada origem traz</h2>
-<p>Marque no Chrome todas as abas com dados do ofício. A página do processo fornece juízo, número dos autos, autor, CPF ou CNPJ e evento; pela aba do Chrome, o programa também tenta ler a chave. A decisão (Evento N - DECDESPA1) fornece a classe da ação, o dispositivo e a unidade consumidora (UC). Se as abas forem de processos diferentes, o programa avisa.</p>
+<p>A página do processo fornece juízo, número dos autos, autor, CPF ou CNPJ e evento. Pela aba do Chrome, o programa também tenta ler a chave e abrir a decisão. A decisão fornece a classe da ação, o dispositivo e a unidade consumidora (UC). Use abas e PDF do mesmo processo.</p>
 <p>Ao salvar no SGD, o aviso preenche os dois números do ofício. Clique em OK no Chrome e confira na revisão se há divergências de ano, órgão ou unidade.</p>
-<p>Ao ler a aba de detalhes, o programa também tenta abrir e ler a decisão. Na conferência, <strong>Reler abas</strong> volta à origem inicial e preenche só os campos vazios ou pendentes. Escolher outra origem em <strong>Início</strong> inicia uma nova conferência.</p>
+<p>Na conferência, <strong>Reler abas</strong> consulta novamente as mesmas abas e o mesmo PDF. Para escolher outras fontes, clique em <strong>Início</strong>.</p>
 </section>
 <section>
 <h1>Completar com a decisão em PDF</h1>
@@ -149,7 +164,7 @@ figcaption { font-size: 9pt; margin-top: 4pt; }
 </section>
 <section>
 <h1>Conferir e salvar</h1>
-<p>Clique num trecho destacado da prévia para conferir ou editar. Use <strong>Próximo pendente</strong> para revisar os campos em falta. Confira o nº do ofício, o final do SGD e a data. Quando houver números anteriores válidos, o programa sugere os próximos e usa a data de hoje.</p>
+<p>Clique num trecho destacado da prévia para conferir ou editar. Use <strong>Próximo pendente</strong> para revisar os campos em falta. O nº do ofício e o final do SGD ficam pendentes até serem lidos ou preenchidos. A data sugerida é a de hoje.</p>
 <figure><img src="revisao.png" alt="Conferência com a chave do processo destacada como pendente"><figcaption>A chave fica pendente ao ler somente a decisão em PDF.</figcaption></figure>
 </section>
 <section>
@@ -159,7 +174,8 @@ figcaption { font-size: 9pt; margin-top: 4pt; }
 </section>
 <section>
 <h1>Configurações e problemas comuns</h1>
-<figure><img src="menu.png" alt="Menu da engrenagem com a opção Manual do usuário (PDF)"><figcaption>A engrenagem reúne atalhos, pasta de saída, manual e recursos de modelos.</figcaption></figure>
+<p>Clique na engrenagem para abrir <strong>Configurações</strong>. Use <strong>Voltar</strong> para retornar à tela anterior.</p>
+<figure><img src="configuracoes.png" alt="Tela de Configurações com Pasta de saída, Atalhos e Ajuda"><figcaption>Em Configurações, você pode abrir ou alterar a pasta de saída, criar atalhos e acessar os materiais de ajuda.</figcaption></figure>
 <h2>Chrome fechado ou aba ausente</h2>
 <p>Clique em <strong>Abrir Chrome eproc</strong>. Abra os detalhes do processo nessa janela e clique em <strong>Atualizar</strong> no programa.</p>
 <h2>PDF escaneado</h2>
@@ -178,7 +194,6 @@ def main():
     with TemporaryDirectory() as temporaria, servidor() as url, sync_playwright() as playwright:
         pasta = Path(temporaria)
         config = Configuracao(pasta / "config.json")
-        config.dados.update(numero_oficio="0041", sgd="0127")
         api = API(config, simulador=True)
         dialogos = DialogosFicticios(pasta)
         api._janela = dialogos

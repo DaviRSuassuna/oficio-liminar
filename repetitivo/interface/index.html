@@ -15,48 +15,36 @@
     <span id="simulador" hidden>MODO SIMULADOR</span>
     <div id="chips-topo" class="chips" hidden></div>
     <div class="ferramentas">
-      <button id="abrir-pasta">Pasta</button>
-      <button id="gerenciar">Gerenciar modelos</button>
       <button id="reler" hidden>⟳ Reler abas</button>
       <button id="ler-outro-pdf" hidden>Ler outro PDF</button>
-      <details id="config">
-        <summary aria-label="Configurações" title="Configurações">⚙</summary>
-        <div class="menu">
-          <button id="atalhos-programa">Criar atalhos na Área de Trabalho e Menu Iniciar</button>
-          <button id="alterar-pasta">Alterar pasta de saída</button>
-          <button id="manual-usuario">Manual do usuário (PDF)</button>
-          <button id="guia-modelos">Como montar um modelo (PDF)</button>
-          <button id="modelo-exemplo">Salvar modelo de exemplo</button>
-        </div>
-      </details>
+      <button id="config" aria-label="Configurações" title="Configurações">⚙</button>
     </div>
   </header>
 
   <main id="selecao">
     <div class="escolhas">
       <section class="modelos">
-        <div class="titulo"><span class="etapa">1</span><h1>Escolha o modelo</h1><small>Modelos Word salvos</small></div>
+        <div class="titulo">
+          <span class="etapa">1</span><h1>Escolha o modelo</h1>
+          <button id="gerenciar" aria-haspopup="dialog">Editar</button>
+        </div>
         <div id="modelos" class="grade-modelos"></div>
       </section>
       <section class="processos">
         <div class="titulo">
           <span class="etapa">2</span><h1>Escolha o processo</h1>
-          <div class="alternador" aria-label="Origem do processo">
-            <button id="origem-chrome" aria-pressed="true">Aba do Chrome</button>
-            <button id="origem-pdf" aria-pressed="false">Importar PDF</button>
-          </div>
         </div>
         <div id="painel-chrome" class="painel">
           <div class="acoes-chrome">
-            <h2>Abas abertas no Chrome <small>marque uma ou mais</small></h2>
+            <h2>Abas do Chrome <small>marque uma ou mais</small></h2>
             <button id="abrir-chrome">Abrir Chrome eproc</button>
             <button id="atualizar">⟳ Atualizar</button>
           </div>
           <div id="abas" class="abas"></div>
           <p id="ajuda-chrome" class="ajuda">Marque todas as abas com dados do ofício: processo, decisão e SGD.</p>
         </div>
-        <div id="painel-pdf" class="painel" hidden>
-          <h2>PDF do processo</h2>
+        <div id="painel-pdf" class="painel">
+          <h2>PDF</h2>
           <button id="importar" class="importar">
             <span class="pdf-icone">PDF</span>
             <strong>Clique para escolher o PDF do processo</strong>
@@ -118,6 +106,37 @@
           <button id="gerar" class="principal">Gerar ofício</button>
         </div>
       </footer>
+    </section>
+  </main>
+
+  <main id="configuracoes" hidden>
+    <div class="titulo">
+      <button id="voltar-config">← Voltar</button><h1>Configurações</h1>
+    </div>
+    <section class="painel">
+      <h2>Pasta de saída</h2>
+      <p>Os ofícios gerados são salvos nesta pasta.</p>
+      <p id="caminho-pasta" aria-live="polite"></p>
+      <div class="acoes-config">
+        <button id="abrir-pasta">Abrir pasta</button>
+        <button id="alterar-pasta">Alterar pasta</button>
+      </div>
+    </section>
+    <section class="painel">
+      <h2>Atalhos</h2>
+      <p>Adicione atalhos para abrir o ALO.</p>
+      <div class="acoes-config">
+        <button id="atalhos-programa">Criar atalhos na Área de Trabalho e no Menu Iniciar</button>
+      </div>
+    </section>
+    <section class="painel">
+      <h2>Ajuda</h2>
+      <p>Consulte as instruções do ALO e baixe um modelo Word de exemplo.</p>
+      <div class="acoes-config">
+        <button id="manual-usuario">Manual do usuário (PDF)</button>
+        <button id="guia-modelos">Como montar um modelo (PDF)</button>
+        <button id="modelo-exemplo">Salvar modelo de exemplo</button>
+      </div>
     </section>
   </main>
 
