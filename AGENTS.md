@@ -2,7 +2,7 @@
 
 # AGENTS.md
 
-O Ofício de Liminar ajuda o JP a preencher o modelo Word da PGE-TO à SEFAZ com dados do eproc. O app roda no Windows. Priorize código simples de manter.
+O ALO (Assistente de Liminares e Ofícios) ajuda o JP a preencher o modelo Word da PGE-TO à SEFAZ com dados do eproc. O app roda no Windows. Priorize código simples de manter.
 
 ## Stack
 

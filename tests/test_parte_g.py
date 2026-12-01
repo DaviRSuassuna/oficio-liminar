@@ -86,10 +86,33 @@ def test_importar_pdf_e_reler_da_mesma_origem(tmp_path):
     assert dados["tamanho"] == pdf.stat().st_size
     assert dados["paginas"] > 0
     assert dados["pesquisavel"]
-    valores = api.ler("pdf", None)["valores"]
+    valores = api.ler([], True)["valores"]
     assert valores["evento"] == "10"
     assert valores["autos"] == "0000456-00.2026.8.27.0000"
     assert valores["dispositivo"].startswith("Ante o exposto")
+
+
+def test_ler_aba_e_pdf_juntos(tmp_path, monkeypatch):
+    pdf = PAGINAS / f"decisao-10-{PRIMEIRO_PROCESSO}.pdf"
+    api = API(Configuracao(tmp_path / "config.json"), simulador=True)
+    api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: (str(pdf),))
+    api.importar_pdf()
+    pagina = (Path(__file__).parent / "fixtures/processo.txt").read_text(encoding="utf-8")
+    autos = "0000456-00.2026.8.27.0000"
+    detalhes = pagina.replace("0000001-00.2026.8.27.0001", autos)
+    monkeypatch.setattr(eproc, "ler_processo", lambda **_: (detalhes, {}, "", "12"))
+    aba = api.ler(["aba"], False)["valores"]
+    juntos = api.ler(["aba"], True)["valores"]
+    assert juntos["autos"] == autos
+    assert juntos["chave"] == aba["chave"]
+    assert juntos["evento"] == aba["evento"]
+    assert juntos["dispositivo"].startswith("Ante o exposto")
+    novos = api.ler(["aba"], True, {"dispositivo": "Valor revisado"})["valores"]
+    assert "dispositivo" not in novos
+
+    monkeypatch.setattr(eproc, "ler_processo", lambda **_: (pagina, {}, "", None))
+    with pytest.raises(ValueError, match="processos diferentes"):
+        api.ler(["aba"], True)
 
 
 @pytest.mark.parametrize("origem", ["chrome", "pdf"])
@@ -118,7 +141,8 @@ def test_outro_pdf_completa_pendencias_e_preserva_origem(origem, tmp_path, monke
     api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: (next(escolhas),))
     if origem == "pdf":
         api.importar_pdf()
-    lidos = api.ler(origem, "aba")["valores"]
+    abas = ["aba"] if origem == "chrome" else []
+    lidos = api.ler(abas, origem == "pdf")["valores"]
     assert lidos["autos"] == "0000001-00.2026.8.27.0001"
     atuais = dict.fromkeys(oficio.CAMPOS, "") | lidos | {
         "autor": "Autor fictício revisado", "dispositivo": oficio.MARCADOR,
@@ -130,7 +154,7 @@ def test_outro_pdf_completa_pendencias_e_preserva_origem(origem, tmp_path, monke
     assert (atuais | novos)["autos"] == lidos["autos"]
     with pytest.raises(ValueError, match="não contém texto pesquisável"):
         api.ler_outro_pdf(atuais)
-    assert api.ler(origem, "aba")["valores"] == lidos
+    assert api.ler(abas, origem == "pdf")["valores"] == lidos
 
 
 def test_pdf_sem_texto_exibe_metadados(tmp_path):
@@ -149,7 +173,7 @@ def test_pdf_sem_texto_exibe_metadados(tmp_path):
 @pytest.mark.parametrize("frozen", [False, True])
 @pytest.mark.parametrize("menu_iniciar", [False, True])
 def test_atalhos_do_programa(tmp_path, monkeypatch, frozen, menu_iniciar):
-    exe = tmp_path / "Oficio Liminar.exe"
+    exe = tmp_path / "ALO.exe"
     monkeypatch.setattr(sys, "frozen", frozen, raising=False)
     monkeypatch.setattr(sys, "executable", str(exe))
     script = atalho.comando_atalho_programa(tmp_path, menu_iniciar=menu_iniciar)[-1]

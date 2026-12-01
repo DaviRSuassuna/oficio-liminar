@@ -34,6 +34,8 @@ Os áudios da conversa não vieram na exportação.
 | D9 | Campo não encontrado fica "PREENCHER", para o JP completar | modelo, ref:313-324 |
 | D10 | A decisão aberta em HTML no Chrome (`acessar_documento`, aba "Evento N - DECDESPA1") é lida como fonte própria: juízo, classe, autos, autor, dispositivo, UC e evento | Davi 28/11 (foto da tela) |
 | D11 | Após salvar no SGD, o aviso nativo de inclusão informa o nº do ofício (dígitos antes da primeira barra de IDENTIFICAÇÃO AUTOMÁTICA) e o final do nº SGD (dígitos após a última barra do número do documento). No cadastro, IDENTIFICAÇÃO fornece apenas uma sugestão para o nº do ofício e REFERÊNCIA vem vazia. | Davi, 28/11 (foto do aviso) |
+| D11b | Qualquer tela do SGD marcada na leitura serve: o programa procura no texto o nº do documento (AAAA/OOOOO/NNNNNN, usa o final) e a identificação (NNNNN/AAAA/UNIDADE, usa o primeiro número). Se a tela mostrar mais de um número, nada é preenchido e o programa avisa | Davi, 28/11 |
+| D16 | Se a decisão do evento já estiver aberta numa aba, o programa lê essa aba e não a fecha | Davi, 28/11 |
 | D12 | Na conferência, o programa avisa quando o ano do SGD ou da identificação difere do ano da data do ofício, quando o órgão difere de 09069 ou quando a unidade da identificação difere de GAB. As divergências não bloqueiam a geração. | Davi, 28/11 (foto do aviso) |
 
 ## Modelo do ofício

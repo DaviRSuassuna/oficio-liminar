@@ -120,13 +120,14 @@ def test_recursos_incluem_todos_os_marcadores():
     assert all(marcador in pdf for marcador in nomes)
 
 
-def test_manual_esta_disponivel_no_menu(tmp_path, monkeypatch):
+def test_manual_esta_disponivel_nas_configuracoes(tmp_path, monkeypatch):
     raiz = RECURSOS.parents[1]
     manual = RECURSOS / "manual-usuario.pdf"
     assert (raiz / "docs/manual-usuario.pdf").read_bytes() == manual.read_bytes()
     interface = raiz / "repetitivo/interface"
-    assert 'id="manual-usuario"' in (interface / "index.html").read_text(encoding="utf-8")
-    assert 'ligarAcao("manual-usuario", () => api().abrir_manual_usuario(), true)' in (
+    html = (interface / "index.html").read_text(encoding="utf-8")
+    assert 'id="manual-usuario"' in html.split('<main id="configuracoes"')[1].split("</main>")[0]
+    assert 'ligarAcao("manual-usuario", () => api().abrir_manual_usuario())' in (
         interface / "app.js"
     ).read_text(encoding="utf-8")
 

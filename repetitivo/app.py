@@ -17,7 +17,7 @@ from .extracao import extrair_campos
 from .simulador import HOST
 
 
-TITULO = "Ofício de Liminar"
+TITULO = "ALO · Assistente de Liminares e Ofícios"
 ERROS_MODELO = (PackageNotFoundError, BadZipFile, XMLSyntaxError, OSError, KeyError)
 DADOS_OFICIO = oficio.DADOS_OFICIO
 RECURSOS = atalho.ICONE.parent
@@ -25,12 +25,6 @@ RECURSOS = atalho.ICONE.parent
 
 def campo_vazio(valor):
     return valor.strip() in ("", oficio.MARCADOR)
-
-
-def proximo_numero(ultimo):
-    if ultimo.isascii() and ultimo.isdecimal():
-        return str(int(ultimo) + 1).zfill(len(ultimo))
-    return ""
 
 
 def campos_para_preencher(atuais, leitura):
@@ -41,7 +35,7 @@ def campos_para_preencher(atuais, leitura):
 
 
 def juntar_leituras(leituras):
-    """Junta os campos lidos de várias abas; o primeiro valor encontrado vale."""
+    """Junta os campos das fontes na ordem em que foram lidas."""
     juntos, autos = {}, []
     for campos in leituras:
         if campos.get("autos") and campos["autos"] not in autos:
@@ -51,8 +45,8 @@ def juntar_leituras(leituras):
                 juntos[campo] = valor
     if len(autos) > 1:
         raise ValueError(
-            f"As abas escolhidas são de processos diferentes ({', '.join(autos)}). "
-            "Desmarque a aba que não é deste processo."
+            f"As fontes escolhidas são de processos diferentes ({', '.join(autos)}). "
+            "Selecione apenas abas e PDF do mesmo processo."
         )
     return juntos
 
@@ -106,11 +100,7 @@ class Configuracao:
             raise RuntimeError("Não foi possível salvar a configuração.") from erro
 
     def sugestoes(self):
-        return {
-            "numero_oficio": proximo_numero(self.dados.get("numero_oficio") or ""),
-            "sgd": proximo_numero(self.dados.get("sgd") or ""),
-            "data": date.today().strftime("%d/%m/%Y"),
-        }
+        return {"data": date.today().strftime("%d/%m/%Y")}
 
 
 class API:
@@ -238,22 +228,20 @@ class API:
     def ultimo_aviso_sgd(self, ano_esperado=None):
         return self._observador_sgd.ultimo_aviso(ano_esperado)
 
-    def ler(self, origem, aba, atuais=None):
-        if origem == "pdf":
+    def ler(self, abas, usar_pdf, atuais=None):
+        if not abas and not usar_pdf:
+            raise ValueError("Escolha ao menos uma aba do Chrome ou um PDF.")
+        leituras = [
+            extrair_campos(*eproc.ler_processo(host=self._host, aba=aba)) for aba in abas
+        ]
+        if usar_pdf:
             if self._pdf is None:
                 raise ValueError("Escolha o PDF do processo.")
             _, leitura = self._ler_pdf_local(self._pdf)
             if leitura is None:
                 raise ValueError("O PDF não contém texto pesquisável.")
-            lidos = extrair_campos(*leitura)
-        else:
-            # Aceita uma aba ou várias (processo, decisão, PDF e SGD) e junta o que cada uma tem.
-            abas = [aba] if isinstance(aba, str) else list(aba or [])
-            if not abas:
-                raise ValueError("Escolha ao menos uma aba do Chrome ou um PDF.")
-            lidos = juntar_leituras(
-                extrair_campos(*eproc.ler_processo(host=self._host, aba=item)) for item in abas
-            )
+            leituras.append(extrair_campos(*leitura))
+        lidos = juntar_leituras(leituras)
         sugestoes = self._config.sugestoes()
         aviso = self.ultimo_aviso_sgd(sugestoes["data"][-4:])
         if aviso:
@@ -268,9 +256,12 @@ class API:
         except ERROS_MODELO as erro:
             raise RuntimeError("Não foi possível abrir o modelo Word.") from erro
 
+    def pasta_saida(self):
+        return self._config.dados.get("pasta") or ""
+
     def escolher_pasta(self):
         escolha = self._janela.create_file_dialog(
-            webview.FileDialog.FOLDER, directory=self._config.dados.get("pasta") or ""
+            webview.FileDialog.FOLDER, directory=self.pasta_saida()
         )
         if escolha:
             self._config.dados["pasta"] = escolha[0]
@@ -279,7 +270,7 @@ class API:
         return None
 
     def abrir_pasta(self):
-        pasta = self._config.dados.get("pasta") or self.escolher_pasta()
+        pasta = self.pasta_saida() or self.escolher_pasta()
         if pasta:
             os.startfile(pasta)
 
@@ -292,7 +283,7 @@ class API:
         campos = {campo: valores.get(campo, "").strip() for campo in oficio.CAMPOS}
         dados = {campo: valores.get(campo, "").strip() for campo in DADOS_OFICIO}
         oficio.validar_data(dados["data"])
-        pasta = self._config.dados.get("pasta") or self.escolher_pasta()
+        pasta = self.pasta_saida() or self.escolher_pasta()
         if not pasta:
             return None
         destino = oficio.caminho_nomeado(pasta, nome)
@@ -307,9 +298,6 @@ class API:
             raise RuntimeError("Confira se o modelo e a pasta estão acessíveis.") from erro
 
         self._ultimo_destino = destino.resolve()
-        for campo in ("numero_oficio", "sgd"):
-            if dados[campo]:
-                self._config.dados[campo] = dados[campo]
         modelo["ultimo_uso"] = date.today().isoformat()
         aviso = ""
         try:
@@ -335,7 +323,9 @@ def main():
     appdata = os.environ.get("APPDATA")
     caminho = Path(appdata) / "Repetitivo" / "config.json" if appdata else None
     api = API(Configuracao(caminho), simulador=argumentos.simulador)
-    if sys.platform == "win32":
+    # Só no executável: rodando pelo pythonw, um ID explícito desliga a janela do atalho
+    # que a abriu e a barra de tarefas volta a mostrar o ícone do Python.
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Repetitivo.OficioLiminar")
     pagina = Path(__file__).with_name("interface") / "index.html"

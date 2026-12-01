@@ -1,9 +1,7 @@
-import json
-import subprocess
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from time import monotonic, sleep
-from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.parse import urljoin, urlsplit
 
 import pytest
 from docx import Document
@@ -12,7 +10,7 @@ from playwright.sync_api import sync_playwright
 from repetitivo.app import API, Configuracao
 from repetitivo.atalho import comando_atalho_programa, localizar_chrome
 from repetitivo import eproc
-from repetitivo.eproc import conectar_chrome, ler_processo, listar_abas
+from repetitivo.eproc import ler_processo, listar_abas
 from repetitivo.extracao import extrair_campos
 from repetitivo.oficio import CAMPOS, MARCADOR, caminho_oficio, preencher
 from repetitivo.simulador import HOST, PRIMEIRO_PROCESSO, SEGUNDO_PROCESSO, servidor
@@ -20,44 +18,40 @@ from repetitivo.simulador import HOST, PRIMEIRO_PROCESSO, SEGUNDO_PROCESSO, serv
 
 @contextmanager
 def abrir_chrome(executavel, url, perfil, monkeypatch):
-    argumentos = [
-        str(executavel), "--remote-debugging-port=0", "--headless",
-        f"--user-data-dir={perfil}", "--no-first-run", "--no-default-browser-check",
-    ]
-    processo = subprocess.Popen([*argumentos, url])
-    try:
-        prazo = monotonic() + 15
-        ultimo_erro = None
-        while monotonic() < prazo and processo.poll() is None:
-            try:
-                porta = (perfil / "DevToolsActivePort").read_text(encoding="utf-8").splitlines()[0]
-                cdp = f"http://{HOST}:{porta}"
-                with urlopen(f"{cdp}/json/list", timeout=0.5) as resposta:
-                    abas = json.load(resposta)
-                if any(aba.get("url") == url for aba in abas):
-                    break
-            except (OSError, ValueError, IndexError) as erro:
-                ultimo_erro = erro
-            sleep(0.1)
-        else:
-            raise RuntimeError("O Chrome não abriu a página simulada com depuração remota.") from ultimo_erro
-        monkeypatch.setattr(eproc, "CDP_URL", cdp)
-        with conectar_chrome() as navegador:
-            outra_aba = navegador.contexts[0].new_page()
-            outra_aba.goto(f"{urlsplit(url).scheme}://{urlsplit(url).netloc}/")
-            segunda_aba = navegador.contexts[0].new_page()
-            segunda_url = url.replace(
-                f"num_processo={PRIMEIRO_PROCESSO}", f"num_processo={SEGUNDO_PROCESSO}"
-            )
-            segunda_aba.goto(segunda_url, wait_until="domcontentloaded")
-        yield
-    finally:
-        processo.terminate()
+    sessoes = ExitStack()
+
+    def iniciar():
+        playwright = sessoes.enter_context(sync_playwright())
+        navegador = sessoes.enter_context(playwright.chromium.launch_persistent_context(
+            perfil, executable_path=executavel, headless=True, args=["--remote-debugging-port=0"],
+            ignore_default_args=["--disable-extensions"],
+        ))
+        processo = navegador.pages[0]
+        processo.goto(url)
+        base = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+        navegador.new_page().goto(base + "/")
+        segunda_url = url.replace(
+            f"num_processo={PRIMEIRO_PROCESSO}", f"num_processo={SEGUNDO_PROCESSO}"
+        )
+        navegador.new_page().goto(segunda_url, wait_until="domcontentloaded")
+        return navegador
+
+    def abrir_fontes(navegador):
+        processo = navegador.pages[0]
+        link_decisao = processo.locator("#evento-10 a").first.get_attribute("href")
+        link_pdf = processo.get_by_role("link", name="Decisão em PDF").get_attribute("href")
+        base = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+        for endereco in (urljoin(url, link_decisao), base + "/sgd/", urljoin(url, link_pdf)):
+            navegador.new_page().goto(endereco, wait_until="domcontentloaded")
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
         try:
-            processo.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            processo.kill()
-            processo.wait()
+            navegador = executor.submit(iniciar).result()
+            porta = (perfil / "DevToolsActivePort").read_text(encoding="utf-8").splitlines()[0]
+            monkeypatch.setattr(eproc, "CDP_URL", f"http://{HOST}:{porta}")
+            yield lambda: executor.submit(abrir_fontes, navegador).result()
+        finally:
+            executor.submit(sessoes.close).result()
 
 
 def test_comando_atalho_programa(tmp_path):
@@ -65,7 +59,7 @@ def test_comando_atalho_programa(tmp_path):
     comando = comando_atalho_programa(raiz)
     assert comando[0] == "powershell.exe"
     script = comando[-1]
-    assert "Ofício Liminar.lnk" in script
+    assert "ALO.lnk" in script
     assert f"$atalho.TargetPath = '{raiz / '.venv' / 'Scripts' / 'pythonw.exe'}'" in script
     assert "$atalho.Arguments = '-m repetitivo.app'" in script
     assert f"$atalho.WorkingDirectory = '{raiz}'" in script
@@ -77,7 +71,7 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
     if chrome is None:
         pytest.skip("Chrome não encontrado nos caminhos padrão do Windows")
 
-    with servidor() as url, abrir_chrome(chrome, url, tmp_path / "chrome", monkeypatch):
+    with servidor() as url, abrir_chrome(chrome, url, tmp_path / "chrome", monkeypatch) as abrir_fontes:
         abas = listar_abas(HOST)
         assert len(abas) == 3
         assert len({aba.id for aba in abas}) == 3
@@ -105,32 +99,19 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
         assert segundo["uc"] == "000.000.020-00"
         assert segundo["evento"] == "10"
 
-        with conectar_chrome() as navegador:
-            contexto = navegador.contexts[0]
-            processo = next(pagina for pagina in contexto.pages if pagina.url == url)
-            with contexto.expect_page() as abertura:
-                processo.get_by_role("link", name="Decisão em PDF").click()
-            pdf = abertura.value
-            pdf.wait_for_load_state("domcontentloaded")
-        aba_pdf, = [aba for aba in listar_abas(HOST) if aba.eh_pdf]
-        with conectar_chrome() as navegador:
-            contexto = navegador.contexts[0]
-            base = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
-            for endereco in (
-                url.replace("processo_selecionar", "acessar_documento") + "&evento=10",
-                base + "/sgd/",
-            ):
-                contexto.new_page().goto(endereco, wait_until="domcontentloaded")
+        abrir_fontes()
         abas_lidas = listar_abas(HOST)
         decisao_html, = [aba for aba in abas_lidas if aba.eh_decisao]
         sgd, = [aba for aba in abas_lidas if aba.eh_sgd]
         api = API(Configuracao(None), simulador=True)
-        juntos = api.ler("chrome", [por_numero["0000456-00.2026.8.27.0000"], decisao_html.id, sgd.id])
+        juntos = api.ler([por_numero["0000456-00.2026.8.27.0000"], decisao_html.id, sgd.id], False)
         assert juntos["valores"]["classe"] == "Procedimento Comum Cível"
         assert juntos["valores"]["numero_oficio"] == "18407"
+        assert any(aba.id == decisao_html.id for aba in listar_abas(HOST))
         assert "sgd" not in juntos["valores"]
         with pytest.raises(ValueError, match="processos diferentes"):
-            api.ler("chrome", [por_numero["0000789-00.2026.8.27.0000"], decisao_html.id])
+            api.ler([por_numero["0000789-00.2026.8.27.0000"], decisao_html.id], False)
+        aba_pdf, = [aba for aba in listar_abas(HOST) if aba.eh_pdf]
         assert aba_pdf.rotulo.startswith("[PDF] ")
         campos_pdf = extrair_campos(*ler_processo(host=HOST, aba=aba_pdf.id))
         for chave in ("autos", "autor", "juizo", "classe", "uc", "evento"):

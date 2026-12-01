@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const cabecalho = ["numero_oficio", "sgd", "data"];
 const estado = {
-  modelos: [], modelo: null, abas: [], selecionadas: new Set(), pdf: null, origem: "chrome",
+  modelos: [], modelo: null, abas: [], selecionadas: new Set(), pdf: null, fontesLidas: null,
   rotulos: {}, valores: {}, previa: [], usados: [], nomeados: false,
   campo: null, ocupado: false, atualizando: false, versaoAviso: 0
 };
@@ -123,7 +123,7 @@ const TIPOS_ABA = {
   processo: { icone: "⚖", descricao: "Página do processo: juízo, autos, chave, autor" },
   decisao: { icone: "§", descricao: "Decisão do eproc: classe, dispositivo, UC" },
   pdf: { icone: "▤", descricao: "PDF aberto no Chrome" },
-  sgd: { icone: "✉", descricao: "SGD: sugestão de nº do ofício" },
+  sgd: { icone: "✉", descricao: "SGD: números do ofício e do SGD" },
 };
 const abaUtil = aba => Boolean(tipoAba(aba));
 const abasSelecionadas = () => estado.abas.filter(aba => estado.selecionadas.has(aba.id));
@@ -131,16 +131,16 @@ const abasSelecionadas = () => estado.abas.filter(aba => estado.selecionadas.has
 function mostrarAbas() {
   const itens = estado.abas.map(aba => {
     const tipo = TIPOS_ABA[tipoAba(aba)];
-    const item = botao("", () => {
-      if (estado.selecionadas.has(aba.id)) estado.selecionadas.delete(aba.id);
-      else estado.selecionadas.add(aba.id);
-      mostrarAbas();
+    const item = elemento("label", "aba");
+    const selecionar = elemento("input");
+    selecionar.type = "checkbox";
+    selecionar.disabled = !tipo;
+    selecionar.checked = estado.selecionadas.has(aba.id);
+    selecionar.onchange = () => {
+      if (selecionar.checked) estado.selecionadas.add(aba.id);
+      else estado.selecionadas.delete(aba.id);
       atualizarSelecao();
-      $("abas").querySelector(`[data-aba="${CSS.escape(aba.id)}"]`).focus({ preventScroll: true });
-    }, "aba");
-    item.dataset.aba = aba.id;
-    item.disabled = !tipo;
-    item.setAttribute("aria-pressed", estado.selecionadas.has(aba.id));
+    };
     const icone = elemento("span", "icone", tipo ? tipo.icone : "○");
     icone.setAttribute("aria-hidden", "true");
     const info = elemento("span");
@@ -148,7 +148,7 @@ function mostrarAbas() {
       aba.titulo + " (" + aba.dominio + ")";
     info.append(elemento("strong", "", titulo),
       elemento("small", "", tipo ? tipo.descricao : "Esta aba não tem dados do ofício"));
-    item.append(icone, info);
+    item.append(icone, info, selecionar);
     return item;
   });
   $("abas").replaceChildren(...itens);
@@ -218,33 +218,25 @@ function mostrarPDF() {
   area.append(elemento("h2", "", "Arquivo selecionado"), cartao);
 }
 
-function trocarOrigem(origem) {
-  estado.origem = origem;
-  for (const modo of ["chrome", "pdf"]) {
-    $("origem-" + modo).setAttribute("aria-pressed", modo === origem);
-    $("painel-" + modo).hidden = modo !== origem;
-  }
-  atualizarSelecao();
+function chipsSelecao(marcadas, pdf) {
+  const fontes = [estado.modelo?.nome, ...marcadas.map(aba => TIPOS_ABA[tipoAba(aba)].icone + " " +
+    (aba.eh_processo ? "Processo " + (aba.numero || aba.titulo) : aba.titulo))];
+  if (pdf) fontes.push("PDF · " + pdf.nome);
+  return fontes.filter(Boolean);
 }
 
 function atualizarSelecao() {
-  let fonte = "";
   const marcadas = abasSelecionadas();
-  if (estado.origem === "chrome" && marcadas.length) {
-    fonte = marcadas.map(aba => TIPOS_ABA[tipoAba(aba)].icone + " " +
-      (aba.eh_processo ? "Processo " + (aba.numero || aba.titulo) : aba.titulo)).join(" + ");
-  } else if (estado.origem === "pdf" && estado.pdf) {
-    fonte = "PDF · " + estado.pdf.nome;
-  }
-  for (const id of ["chips-topo", "chips-rodape"]) {
-    $(id).replaceChildren(...[estado.modelo?.nome, fonte].filter(Boolean).map(texto => {
+  const grupos = [["chips-rodape", chipsSelecao(marcadas, estado.pdf)], ["chips-topo", estado.fontesLidas?.chips || []]];
+  for (const [id, textos] of grupos) {
+    $(id).replaceChildren(...textos.map(texto => {
       const chip = elemento("span", "chip", texto);
       chip.title = texto;
       return chip;
     }));
   }
-  const pronto = estado.origem === "chrome" ? marcadas.length && !estado.atualizando : estado.pdf?.pesquisavel;
-  $("ler").disabled = !estado.modelo || !pronto || estado.ocupado;
+  const pronto = marcadas.length || estado.pdf?.pesquisavel;
+  $("ler").disabled = !estado.modelo || !pronto || estado.ocupado || $("importar").disabled;
 }
 
 const camposProcesso = () => estado.usados.filter(campo => !cabecalho.includes(campo));
@@ -431,10 +423,11 @@ function selecionarCampo(campo, focar = false) {
 }
 
 function mostrarRevisao(revisao) {
+  $("configuracoes").hidden = true;
   $("selecao").hidden = revisao;
   $("revisao").hidden = !revisao;
   for (const id of ["inicio", "chips-topo", "reler", "ler-outro-pdf"]) $(id).hidden = !revisao;
-  for (const id of ["abrir-pasta", "gerenciar"]) $(id).hidden = revisao;
+  $("config").hidden = false;
 }
 
 function mostrarAvisoSGD(aviso) {
@@ -472,6 +465,7 @@ async function ler(releitura, outroPDF = false) {
   estado.ocupado = true;
   $("selecao").querySelector(".escolhas").inert = true;
   $("gerenciar").disabled = true;
+  $("config").disabled = true;
   atualizarSelecao();
   $("ler-outro-pdf").disabled = $("reler").disabled = $("gerar").disabled = $("inicio").disabled = true;
   const controle = $(outroPDF ? "ler-outro-pdf" : releitura ? "reler" : "ler");
@@ -480,8 +474,14 @@ async function ler(releitura, outroPDF = false) {
   try {
     const atuais = releitura ? Object.fromEntries(Object.keys(estado.rotulos)
       .filter(campo => !cabecalho.includes(campo)).map(campo => [campo, estado.valores[campo] || ""])) : null;
+    let fontes = estado.fontesLidas;
+    if (!releitura) {
+      const marcadas = abasSelecionadas();
+      const pdf = estado.pdf?.pesquisavel ? estado.pdf : null;
+      fontes = { abas: marcadas.map(aba => aba.id), usarPDF: Boolean(pdf), chips: chipsSelecao(marcadas, pdf) };
+    }
     const resultado = outroPDF ? await api().ler_outro_pdf(atuais) :
-      await api().ler(estado.origem, abasSelecionadas().map(aba => aba.id), atuais);
+      await api().ler(fontes.abas, fontes.usarPDF, atuais);
     if (!resultado) return;
     let preenchidos = Object.keys(resultado.valores);
     if (releitura) {
@@ -501,7 +501,8 @@ async function ler(releitura, outroPDF = false) {
       estado.previa = previa.paragrafos;
       estado.usados = previa.campos;
       estado.nomeados = previa.nomeados;
-      estado.valores = { ...resultado.sugestoes, ...resultado.valores };
+      estado.fontesLidas = fontes;
+      estado.valores = { numero_oficio: "", sgd: "", ...resultado.sugestoes, ...resultado.valores };
       const aviso = resultado.aviso_sgd || {};
       estado.versaoAviso = aviso.versao || 0;
       mostrarAvisoSGD(aviso);
@@ -536,16 +537,16 @@ async function ler(releitura, outroPDF = false) {
     estado.ocupado = false;
     $("selecao").querySelector(".escolhas").inert = false;
     $("gerenciar").disabled = false;
+    $("config").disabled = false;
     controle.textContent = rotulo;
     $("ler-outro-pdf").disabled = $("reler").disabled = $("gerar").disabled = $("inicio").disabled = false;
     atualizarSelecao();
   }
 }
 
-function ligarAcao(id, acao, fecharMenu = false) {
+function ligarAcao(id, acao) {
   const controle = $(id);
   controle.onclick = () => executar(async () => {
-    if (fecharMenu) $("config").open = false;
     const mensagem = await acao();
     if (mensagem) status(mensagem);
   }, controle);
@@ -561,15 +562,17 @@ $("gerenciar").onclick = () => {
   $("dialogo-modelos").showModal();
 };
 $("atualizar").onclick = atualizarAbas;
-$("origem-chrome").onclick = () => trocarOrigem("chrome");
-$("origem-pdf").onclick = () => trocarOrigem("pdf");
-$("importar").onclick = () => executar(async () => {
-  const pdf = await api().importar_pdf();
-  if (!pdf) return;
-  estado.pdf = pdf;
-  mostrarPDF();
+$("importar").onclick = async () => {
+  const importacao = executar(async () => {
+    const pdf = await api().importar_pdf();
+    if (!pdf) return;
+    estado.pdf = pdf;
+    mostrarPDF();
+  }, $("importar"));
   atualizarSelecao();
-}, $("importar"));
+  await importacao;
+  atualizarSelecao();
+};
 $("ler").onclick = () => ler(false);
 $("reler").onclick = () => ler(true);
 $("ler-outro-pdf").onclick = () => ler(true, true);
@@ -583,6 +586,7 @@ for (const campo of cabecalho) {
   entrada.addEventListener("input", () => alterarCampo(campo, entrada.value, entrada));
 }
 $("gerar").onclick = () => executar(async () => {
+  $("config").disabled = true;
   $("inicio").disabled = $("reler").disabled = $("ler-outro-pdf").disabled = true;
   try {
     const valores = Object.fromEntries(estado.usados.map(campo => [campo, estado.valores[campo] || ""]));
@@ -592,24 +596,50 @@ $("gerar").onclick = () => executar(async () => {
     $("destino").textContent = [resultado.destino, resultado.aviso].filter(Boolean).join(" · ");
     $("dialogo-gerado").showModal();
   } finally {
+    $("config").disabled = false;
     $("inicio").disabled = $("reler").disabled = $("ler-outro-pdf").disabled = false;
   }
 }, $("gerar"));
 
 ligarAcao("abrir-chrome", () => api().abrir_chrome());
-ligarAcao("abrir-pasta", () => api().abrir_pasta());
+async function mostrarPasta() {
+  const pasta = await api().pasta_saida();
+  $("caminho-pasta").textContent = pasta || "não definida";
+}
+
+$("config").onclick = () => executar(async () => {
+  const revisao = !$("revisao").hidden;
+  for (const id of ["selecao", "revisao", "inicio", "chips-topo", "reler", "ler-outro-pdf", "config"]) {
+    $(id).hidden = true;
+  }
+  $("configuracoes").hidden = false;
+  $("voltar-config").onclick = () => {
+    mostrarRevisao(revisao);
+    $("config").focus();
+  };
+  $("voltar-config").focus();
+  await mostrarPasta();
+}, $("config"));
+
+ligarAcao("abrir-pasta", async () => {
+  await api().abrir_pasta();
+  await mostrarPasta();
+});
 ligarAcao("abrir-pasta-gerado", () => api().abrir_pasta());
 ligarAcao("abrir-oficio", () => api().abrir_oficio());
-ligarAcao("atalhos-programa", () => api().criar_atalhos_programa(), true);
-ligarAcao("guia-modelos", () => api().abrir_guia_modelos(), true);
-ligarAcao("manual-usuario", () => api().abrir_manual_usuario(), true);
-ligarAcao("modelo-exemplo", () => api().salvar_modelo_exemplo(), true);
+ligarAcao("atalhos-programa", () => api().criar_atalhos_programa());
+ligarAcao("guia-modelos", () => api().abrir_guia_modelos());
+ligarAcao("manual-usuario", () => api().abrir_manual_usuario());
+ligarAcao("modelo-exemplo", () => api().salvar_modelo_exemplo());
 
 async function escolherPasta() {
   const pasta = await api().escolher_pasta();
-  if (pasta) return "Pasta de saída: " + pasta;
+  if (pasta) {
+    $("caminho-pasta").textContent = pasta;
+    return "Pasta de saída: " + pasta;
+  }
 }
-ligarAcao("alterar-pasta", escolherPasta, true);
+ligarAcao("alterar-pasta", escolherPasta);
 ligarAcao("pasta-revisao", escolherPasta);
 
 window.addEventListener("pywebviewready", () => executar(async () => {

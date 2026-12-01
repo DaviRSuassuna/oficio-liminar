@@ -279,3 +279,15 @@ def test_abas_de_processos_diferentes_sao_recusadas():
     }
     with pytest.raises(ValueError, match="processos diferentes"):
         juntar_leituras([processo, {"autos": "0000002-00.2026.8.27.0001"}])
+
+
+def test_ler_numeros_sgd_em_qualquer_tela():
+    from repetitivo.extracao import ler_numeros_sgd
+
+    tela = "Documento: 2026/09069/000045\nIdentificação: 00123/2026/GAB\nAssunto: liminar"
+    assert ler_numeros_sgd(tela, 2026) == {"conferir": [], "sgd": "000045", "numero_oficio": "00123"}
+    assert ler_numeros_sgd("Nada aqui") == {}
+    lista = "2026/09069/000045 00123/2026/GAB 2026/09069/000046 00124/2026/GAB"
+    assert ler_numeros_sgd(lista) == {
+        "conferir": ["A tela do SGD mostra mais de um número. Abra a tela do documento certo."]
+    }
