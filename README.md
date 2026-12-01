@@ -4,11 +4,23 @@ O ALO ajuda a montar o ofício da PGE-TO à SEFAZ sobre liminares de ICMS em mic
 
 ## Instalar
 
-Extraia `ALO.zip` e dê dois cliques em `Instalar.cmd`. Escolha a pasta e os atalhos (Área de Trabalho e Menu Iniciar). O instalador baixa o Python oficial, se faltar, e as bibliotecas do programa, por isso precisa de internet. A pasta instalada leva o código-fonte e a documentação.
+Abra o **Terminal** (ou o **PowerShell**) pelo Menu Iniciar, cole a linha abaixo e tecle Enter:
 
-O programa roda pelo Python oficial, que é assinado, porque o Controle Inteligente de Aplicativos do Windows 11 bloqueia executáveis sem assinatura, como os gerados pelo PyInstaller.
+```powershell
+irm https://github.com/DaviRSuassuna/oficio-liminar/releases/latest/download/instalar-web.ps1 | iex
+```
 
-Para gerar o zip: `git archive --format=zip --prefix="ALO/" -o "dist/ALO.zip" HEAD`.
+Escolha a pasta e os atalhos (Área de Trabalho e Menu Iniciar). O instalador baixa o programa da última versão publicada, o Python oficial, se faltar, e as bibliotecas do programa, por isso precisa de internet. Não precisa de Git. A pasta instalada leva o código-fonte e a documentação.
+
+O programa roda pelo Python oficial, que é assinado, porque o Controle Inteligente de Aplicativos do Windows 11 bloqueia executáveis sem assinatura, como os gerados pelo PyInstaller. Ele também bloqueia arquivos `.cmd` que vieram de um download, por isso a instalação é pelo comando acima.
+
+**Por pendrive ou pasta da rede:** copie o `ALO.zip` por pendrive ou pasta da rede, extraia e dê dois cliques em `Instalar.cmd`. Se o zip foi baixado pelo navegador, antes de extrair clique com o botão direito nele, abra **Propriedades**, marque **Desbloquear** e clique em OK.
+
+### Publicar uma versão
+
+1. Gere o zip: `git archive --format=zip --prefix="ALO/" -o "dist/ALO.zip" HEAD`.
+2. No GitHub, crie uma release (Releases > Draft a new release) e anexe `dist/ALO.zip` e `scripts/instalar-web.ps1`, com esses nomes.
+3. O comando de instalação sempre baixa a release mais recente.
 
 Depois de instalado, adicione o modelo Word e escolha a aba pelo botão **Abrir Chrome eproc** ou importe um PDF. Confira os campos, escolha a pasta e clique em **Gerar ofício**. Veja o [manual do usuário](docs/manual-usuario.pdf) e o [guia de modelos](repetitivo/recursos/guia-modelos.pdf).
 
@@ -40,7 +52,7 @@ O teste de ponta a ponta e a geração do manual usam Chrome headless e portas l
 | Caminho | Função |
 |---|---|
 | `AGENTS.md` | Instruções de trabalho no projeto. |
-| `Instalar.cmd` | Abre o instalador. |
+| `Instalar.cmd` | Abre o instalador a partir do zip extraído (pendrive ou rede). |
 | `requirements.txt` | Dependências do projeto. |
 | `repetitivo/` | Pacote do aplicativo. |
 | `repetitivo/__init__.py` | Inicializa o pacote Python. |
@@ -61,6 +73,7 @@ O teste de ponta a ponta e a geração do manual usam Chrome headless e portas l
 | `scripts/gerar_manual.py` | Captura a interface e gera as duas cópias do manual. |
 | `scripts/empacotar.py` | Gera o executável com PyInstaller. |
 | `scripts/instalar.ps1` | Instala o programa com Python, atalhos e documentação. |
+| `scripts/instalar-web.ps1` | Baixa o zip da última release e roda o instalador. |
 | `simulador/` | Páginas HTML e decisões PDF fictícias. |
 | `simulador/processo.html` | Página de detalhes do processo fictício. |
 | `simulador/decisao-4.html` | Documento fictício do evento 4. |
