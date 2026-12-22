@@ -36,14 +36,59 @@ def test_lista_migra_modelo_sem_duplicar_e_remove_sem_apagar(tmp_path):
     api = API(configuracao)
     assert [modelo["nome"] for modelo in api.iniciar()["modelos"]] == ["Modelo fictício"]
     assert configuracao.incluir_modelo(str(caminho)) is configuracao.modelos[0]
-    api.renomear_modelo(str(caminho), "Modelo revisado")
+    guardado = configuracao.modelos[0]["caminho"]
+    assert guardado == str(tmp_path / "modelos" / caminho.name)
+    api.renomear_modelo(guardado, "Modelo revisado")
     relido = Configuracao(config)
     assert "modelo" not in relido.dados
     assert relido.dados["pasta"] == "saida"
     assert relido.modelos[0]["nome"] == "Modelo revisado"
-    API(relido).remover_modelo(str(caminho))
+    api = API(relido)
+    api._janela = SimpleNamespace(create_confirmation_dialog=lambda *_args: False)
+    assert not api.remover_modelo(guardado)
+    assert len(Configuracao(config).modelos) == 1 and Path(guardado).exists()
+    api._janela = SimpleNamespace(create_confirmation_dialog=lambda *_args: True)
+    assert api.remover_modelo(guardado)
     assert Configuracao(config).modelos == []
-    assert caminho.exists()
+    assert caminho.exists() and not Path(guardado).exists()
+
+
+def test_modelo_adicionado_funciona_sem_o_original(tmp_path):
+    original = tmp_path / "Modelo 2.docx"
+    modelo_word(original)
+    config = tmp_path / "dados" / "config.json"
+    api = API(Configuracao(config))
+    api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: (str(original),))
+    primeiro = api.adicionar_modelo()
+    assert api.adicionar_modelo()["caminho"] == primeiro["caminho"]
+    documento = Document(original)
+    documento.add_paragraph("Texto novo")
+    documento.save(original)
+    segundo = api.adicionar_modelo()
+    assert Path(segundo["caminho"]).name == "Modelo 2 (2).docx"
+    original.unlink()
+
+    relido = Configuracao(config)
+    assert len(relido.modelos) == 2
+    relido.dados["pasta"] = str(tmp_path)
+    api = API(relido)
+    assert api.previa(primeiro["caminho"])["paragrafos"]
+    assert Path(api.gerar(primeiro["caminho"], {"autor": "Pessoa"}, "saida")["destino"]).exists()
+
+
+def test_modelo_inacessivel_continua_na_lista_e_e_guardado_depois(tmp_path):
+    original = tmp_path / "rede" / "modelo.docx"
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"modelos": [
+        {"caminho": str(original), "nome": "Da rede", "ultimo_uso": ""}
+    ]}), encoding="utf-8")
+    assert Configuracao(config).modelos[0]["caminho"] == str(original)
+    original.parent.mkdir()
+    modelo_word(original)
+    guardado = Configuracao(config).modelos[0]
+    assert guardado["nome"] == "Da rede"
+    assert guardado["caminho"] == str(tmp_path / "modelos" / "modelo.docx")
+    assert json.loads(config.read_text(encoding="utf-8"))["modelos"][0] == guardado
 
 
 def test_adicionar_modelo_valida_marcadores(tmp_path):
@@ -70,8 +115,10 @@ def test_dois_modelos_em_paralelo_informam_o_que_nao_buscam(tmp_path):
     ))
     documento.save(reduzido)
     config = Configuracao(tmp_path / "config.json")
-    for caminho in (completo, reduzido, ausente):
-        config.incluir_modelo(str(caminho))
+    completo, reduzido = (
+        config.incluir_modelo(str(caminho))["caminho"] for caminho in (completo, reduzido)
+    )
+    config.modelos.append({"caminho": str(ausente), "nome": "ausente", "ultimo_uso": ""})
     api = API(config)
     assert [modelo["nao_busca"] for modelo in api.iniciar()["modelos"]] == [[], ["evento", "uc"], None]
     config.salvar()
@@ -80,7 +127,7 @@ def test_dois_modelos_em_paralelo_informam_o_que_nao_buscam(tmp_path):
     config.dados["pasta"] = str(tmp_path)
     valores = {campo: f"valor-{campo}" for campo in oficio.CAMPOS} | {"data": "22/12/2026"}
     for caminho, tem_uc in ((completo, True), (reduzido, False)):
-        destino = api.gerar(str(caminho), valores, f"saida {caminho.stem}")["destino"]
+        destino = api.gerar(caminho, valores, f"saida {Path(caminho).stem}")["destino"]
         texto = "\n".join(p.text for p in Document(destino).paragraphs)
         assert ("valor-uc" in texto, "valor-evento" in texto) == (tem_uc, tem_uc)
         assert "valor-autor" in texto and oficio.MARCADOR not in texto

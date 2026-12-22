@@ -109,7 +109,7 @@ function mostrarGerenciador() {
       status("Modelo renomeado.");
     }, salvar));
     const remover = botao("Remover", () => executar(async () => {
-      await api().remover_modelo(modelo.caminho);
+      if (!await api().remover_modelo(modelo.caminho)) return;
       estado.modelos = estado.modelos.filter(item => item !== modelo);
       if (estado.modelo === modelo) estado.modelo = estado.modelos[0] || null;
       mostrarModelos();

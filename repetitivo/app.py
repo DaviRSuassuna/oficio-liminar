@@ -54,6 +54,7 @@ def juntar_leituras(leituras):
 class Configuracao:
     def __init__(self, caminho):
         self.caminho = caminho
+        self.pasta_modelos = caminho.parent / "modelos" if caminho else None
         self.aviso = ""
         try:
             self.dados = json.loads(caminho.read_text(encoding="utf-8")) if caminho else {}
@@ -69,8 +70,8 @@ class Configuracao:
         migrar = "modelo" in self.dados
         legado = self.dados.pop("modelo", "")
         if isinstance(legado, str) and legado and not self.buscar_modelo(legado):
-            self.incluir_modelo(legado)
-        if migrar:
+            self.modelos.append(self._novo_modelo(legado))
+        if self._guardar_modelos_externos() or migrar:
             try:
                 self.salvar()
             except RuntimeError as erro:
@@ -80,13 +81,69 @@ class Configuracao:
         return next((modelo for modelo in self.modelos
                      if Path(modelo["caminho"]) == Path(caminho)), None)
 
+    @staticmethod
+    def _novo_modelo(caminho):
+        return {"caminho": caminho, "nome": Path(caminho).stem, "ultimo_uso": ""}
+
+    def _guardado(self, caminho):
+        return self.pasta_modelos is not None and Path(caminho).parent == self.pasta_modelos
+
+    def _copiar_modelo(self, caminho):
+        """Copia o Word para a pasta do ALO, para o original poder ser apagado."""
+        origem = Path(caminho)
+        self.pasta_modelos.mkdir(parents=True, exist_ok=True)
+        destino, numero = self.pasta_modelos / origem.name, 2
+        while destino.exists():
+            destino = self.pasta_modelos / f"{origem.stem} ({numero}){origem.suffix}"
+            numero += 1
+        temporario = destino.with_suffix(".tmp")
+        copyfile(origem, temporario)
+        temporario.replace(destino)
+        return str(destino)
+
+    def _guardar_modelos_externos(self):
+        """Traz para a pasta do ALO os modelos salvos por versões que guardavam só o caminho."""
+        mudou = False
+        for modelo in self.modelos:
+            if self.pasta_modelos is None or self._guardado(modelo["caminho"]):
+                continue
+            try:
+                modelo["caminho"] = self._copiar_modelo(modelo["caminho"])
+                mudou = True
+            except OSError:
+                pass  # Arquivo fora do alcance agora (pasta da rede, por exemplo): tenta na próxima abertura.
+        return mudou
+
+    def _modelo_igual(self, caminho):
+        conteudo = Path(caminho).read_bytes()
+        for modelo in self.modelos:
+            try:
+                if Path(modelo["caminho"]).read_bytes() == conteudo:
+                    return modelo
+            except OSError:
+                continue
+        return None
+
     def incluir_modelo(self, caminho):
         existente = self.buscar_modelo(caminho)
+        if existente is None and self.pasta_modelos is not None:
+            existente = self._modelo_igual(caminho)
         if existente:
             return existente
-        modelo = {"caminho": caminho, "nome": Path(caminho).stem, "ultimo_uso": ""}
+        modelo = self._novo_modelo(caminho)
+        if self.pasta_modelos is not None:
+            modelo["caminho"] = self._copiar_modelo(caminho)
         self.modelos.append(modelo)
         return modelo
+
+    def remover_modelo(self, modelo):
+        self.modelos.remove(modelo)
+        self.salvar()
+        if self._guardado(modelo["caminho"]):
+            try:
+                Path(modelo["caminho"]).unlink(missing_ok=True)
+            except OSError:
+                pass  # Aberto no Word: a cópia fica na pasta, mas o modelo já saiu da lista.
 
     def salvar(self):
         if self.caminho is None:
@@ -151,7 +208,10 @@ class API:
             oficio.validar_modelo(caminho)
         except ERROS_MODELO as erro:
             raise RuntimeError("Não foi possível abrir o modelo Word.") from erro
-        modelo = self._config.incluir_modelo(caminho)
+        try:
+            modelo = self._config.incluir_modelo(caminho)
+        except OSError as erro:
+            raise RuntimeError("Não foi possível guardar a cópia do modelo no ALO.") from erro
         self._config.salvar()
         return self._descrever(modelo)
 
@@ -169,8 +229,13 @@ class API:
         self._config.salvar()
 
     def remover_modelo(self, caminho):
-        self._config.modelos.remove(self._modelo(caminho))
-        self._config.salvar()
+        modelo = self._modelo(caminho)
+        if not self._janela.create_confirmation_dialog(
+            TITULO, f"Remover {modelo['nome']}? A cópia guardada no ALO será apagada."
+        ):
+            return False
+        self._config.remover_modelo(modelo)
+        return True
 
     def listar_abas(self):
         return [asdict(aba) for aba in eproc.listar_abas(self._host)]
