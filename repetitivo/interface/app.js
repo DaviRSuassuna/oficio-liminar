@@ -54,6 +54,12 @@ function tempoDeUso(data) {
   return dias === 1 ? "usado há 1 dia" : "usado há " + dias + " dias";
 }
 
+function resumoModelo(modelo) {
+  if (!modelo.nao_busca) return "Não foi possível abrir o arquivo do modelo";
+  if (!modelo.nao_busca.length) return "Busca todos os campos";
+  return "Não busca: " + modelo.nao_busca.map(campo => estado.rotulos[campo]).join(", ");
+}
+
 function mostrarModelos() {
   const itens = estado.modelos.map(modelo => {
     const card = botao("", () => {
@@ -67,6 +73,7 @@ function mostrarModelos() {
     miniatura.setAttribute("aria-hidden", "true");
     for (let i = 0; i < 6; i++) miniatura.append(elemento("i"));
     card.append(miniatura, elemento("strong", "", modelo.nome),
+      elemento("small", "resumo", resumoModelo(modelo)),
       elemento("small", "", arquivo(modelo.caminho)),
       elemento("small", "", tempoDeUso(modelo.ultimo_uso)));
     return card;

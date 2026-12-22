@@ -126,9 +126,18 @@ class API:
                 except RuntimeError as erro:
                     self._config.aviso = str(erro)
         return {
-            "simulador": self._simulador, "modelos": self._config.modelos,
+            "simulador": self._simulador,
+            "modelos": [self._descrever(modelo) for modelo in self._config.modelos],
             "rotulos": DADOS_OFICIO | oficio.CAMPOS, "aviso": self._config.aviso,
         }
+
+    def _descrever(self, modelo):
+        """Copia o modelo com os campos do processo que ele não usa; None se o arquivo não abrir."""
+        try:
+            usados = oficio.previa(modelo["caminho"], detalhes=True)["campos"]
+        except (*ERROS_MODELO, ValueError):
+            return modelo | {"nao_busca": None}
+        return modelo | {"nao_busca": [campo for campo in oficio.CAMPOS if campo not in usados]}
 
     def _escolher_arquivo(self, tipo):
         escolha = self._janela.create_file_dialog(webview.FileDialog.OPEN, file_types=(tipo,))
@@ -144,7 +153,7 @@ class API:
             raise RuntimeError("Não foi possível abrir o modelo Word.") from erro
         modelo = self._config.incluir_modelo(caminho)
         self._config.salvar()
-        return modelo
+        return self._descrever(modelo)
 
     def _modelo(self, caminho):
         modelo = self._config.buscar_modelo(caminho)

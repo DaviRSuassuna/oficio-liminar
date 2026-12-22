@@ -61,6 +61,31 @@ def test_adicionar_modelo_valida_marcadores(tmp_path):
     assert len(api.iniciar()["modelos"]) == 1
 
 
+def test_dois_modelos_em_paralelo_informam_o_que_nao_buscam(tmp_path):
+    completo, reduzido, ausente = (tmp_path / f"{nome}.docx" for nome in ("um", "dois", "ausente"))
+    modelo_word(completo)
+    documento = Document()
+    documento.add_paragraph(" ".join(
+        "{{" + campo.upper() + "}}" for campo in oficio.CAMPOS if campo not in ("evento", "uc")
+    ))
+    documento.save(reduzido)
+    config = Configuracao(tmp_path / "config.json")
+    for caminho in (completo, reduzido, ausente):
+        config.incluir_modelo(str(caminho))
+    api = API(config)
+    assert [modelo["nao_busca"] for modelo in api.iniciar()["modelos"]] == [[], ["evento", "uc"], None]
+    config.salvar()
+    assert "nao_busca" not in config.caminho.read_text(encoding="utf-8")
+
+    config.dados["pasta"] = str(tmp_path)
+    valores = {campo: f"valor-{campo}" for campo in oficio.CAMPOS} | {"data": "22/12/2026"}
+    for caminho, tem_uc in ((completo, True), (reduzido, False)):
+        destino = api.gerar(str(caminho), valores, f"saida {caminho.stem}")["destino"]
+        texto = "\n".join(p.text for p in Document(destino).paragraphs)
+        assert ("valor-uc" in texto, "valor-evento" in texto) == (tem_uc, tem_uc)
+        assert "valor-autor" in texto and oficio.MARCADOR not in texto
+
+
 def test_previa_retem_formatacao_e_mapeia_campos(tmp_path):
     caminho = tmp_path / "modelo.docx"
     modelo_word(caminho)
