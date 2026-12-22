@@ -126,7 +126,7 @@ def test_manual_esta_disponivel_nas_configuracoes(tmp_path, monkeypatch):
     assert (raiz / "docs/manual-usuario.pdf").read_bytes() == manual.read_bytes()
     interface = raiz / "repetitivo/interface"
     html = (interface / "index.html").read_text(encoding="utf-8")
-    assert 'id="manual-usuario"' in html.split('<main id="configuracoes"')[1].split("</main>")[0]
+    assert 'id="manual-usuario"' in html.split('<dialog id="dialogo-config"')[1].split("</dialog>")[0]
     assert 'ligarAcao("manual-usuario", () => api().abrir_manual_usuario())' in (
         interface / "app.js"
     ).read_text(encoding="utf-8")
