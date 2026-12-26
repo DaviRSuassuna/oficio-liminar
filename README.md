@@ -18,11 +18,12 @@ O programa roda pelo Python oficial, que é assinado, porque o Controle Intelige
 
 ### Publicar uma versão
 
-1. Gere o zip: `git archive --format=zip --prefix="ALO/" -o "dist/ALO.zip" HEAD`.
-2. No GitHub, crie uma release (Releases > Draft a new release) e anexe `dist/ALO.zip` e `scripts/instalar-web.ps1`, com esses nomes.
-3. O comando de instalação sempre baixa a release mais recente.
+1. Atualize `__version__` em `repetitivo/__init__.py` e faça o commit.
+2. Gere o zip: `git archive --format=zip --prefix="ALO/" -o "dist/ALO.zip" HEAD`.
+3. No GitHub, crie uma release (Releases > Draft a new release) e anexe `dist/ALO.zip` e `scripts/instalar-web.ps1`, com esses nomes.
+4. O comando de instalação sempre baixa a release mais recente.
 
-**Atualizar:** feche o ALO e rode o mesmo comando de instalação, na mesma pasta. Os modelos e as configurações continuam salvos.
+**Atualizar:** rode o mesmo comando de instalação. O instalador encontra o ALO já instalado, mostra a versão e atualiza na mesma pasta. Se o programa estiver aberto, ele pede para fechar. Os modelos e as configurações continuam salvos.
 
 Depois de instalado, adicione o modelo Word e escolha a aba pelo botão **Abrir Chrome eproc** ou importe um PDF. Confira os campos, escolha a pasta e clique em **Gerar ofício**. O ALO guarda uma cópia de cada modelo em `%APPDATA%\Repetitivo\modelos`, então o arquivo original pode ser apagado. Para mudar o texto de um modelo, edite o Word, adicione de novo e remova o antigo em **Editar**. Veja o [manual do usuário](docs/manual-usuario.pdf) e o [guia de modelos](repetitivo/recursos/guia-modelos.pdf).
 
@@ -57,7 +58,7 @@ O teste de ponta a ponta e a geração do manual usam Chrome headless e portas l
 | `Instalar.cmd` | Abre o instalador a partir do zip extraído (pendrive ou rede). |
 | `requirements.txt` | Dependências do projeto. |
 | `repetitivo/` | Pacote do aplicativo. |
-| `repetitivo/__init__.py` | Inicializa o pacote Python. |
+| `repetitivo/__init__.py` | Guarda a versão do programa. |
 | `repetitivo/app.py` | Abre a janela, gerencia a configuração e expõe a API da interface. |
 | `repetitivo/atalho.py` | Localiza e abre o Chrome e cria atalhos no Windows. |
 | `repetitivo/eproc.py` | Lista abas e lê páginas e PDFs. |
@@ -74,7 +75,7 @@ O teste de ponta a ponta e a geração do manual usam Chrome headless e portas l
 | `scripts/gerar_recursos.py` | Gera ícones, guia de modelos, modelo de exemplo e decisões fictícias. |
 | `scripts/gerar_manual.py` | Captura a interface e gera as duas cópias do manual. |
 | `scripts/empacotar.py` | Gera o executável com PyInstaller. |
-| `scripts/instalar.ps1` | Instala o programa com Python, atalhos e documentação. |
+| `scripts/instalar.ps1` | Instala ou atualiza o programa com Python, atalhos e documentação. |
 | `scripts/instalar-web.ps1` | Baixa o zip da última release e roda o instalador. |
 | `simulador/` | Páginas HTML e decisões PDF fictícias. |
 | `simulador/processo.html` | Página de detalhes do processo fictício. |
