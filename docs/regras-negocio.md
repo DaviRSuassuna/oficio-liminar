@@ -64,6 +64,8 @@ Os áudios da conversa não vieram na exportação.
 | X14 | Chave do processo: o protótipo tenta o clique no ícone, como o script do JP. Se falhar, o campo fica "PREENCHER" e editável | Davi, 27/11 (padrão provisório) |
 | X7 | Testes usam os arquivos de `dados-reais/`, nunca versionados | Davi, 26/11 e 27/11 |
 | X15 | Na tela inicial o usuário marca várias abas do Chrome ao mesmo tempo (processo, decisão, PDF, SGD). O programa lê cada uma e junta os campos. Para os números do cabeçalho, vale primeiro o aviso do SGD, depois a sugestão da tela de cadastro para o nº do ofício e, por fim, a sugestão automática. Abas com autos diferentes são recusadas. | Davi, 28/11 |
+| X16 | O usuário escolhe vários documentos de uma vez, em PDF ou Word (.docx). As decisões têm prioridade sobre petições e outros documentos. Um documento que cita outro processo é aceito se também citar os autos lidos; senão, é recusado pelo nome. | Davi 22/12/2026 (vários documentos e Word); prioridade é padrão provisório |
+| X17 | Na tela, os modelos se chamam "Modelo 1", "Modelo 2" etc., e a lista mostra o que cada um busca. O nome pode ser trocado no lápis | Davi, 22/12/2026 |
 
 ## Dúvidas
 Perguntar ao JP: 1 e 7 (provisórios em X12 e X14).
