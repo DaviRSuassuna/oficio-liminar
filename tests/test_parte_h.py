@@ -1,5 +1,6 @@
 import pytest
 from docx import Document
+from docx.oxml import OxmlElement
 from pypdf import PdfReader
 
 from repetitivo import oficio
@@ -21,6 +22,26 @@ def test_marcadores_em_qualquer_ordem_repetidos_e_partidos(tmp_path):
     assert resultado.runs[1].text == "Pessoa."
     assert resultado.runs[1].bold
     assert resultado.runs[2].italic
+
+
+def test_previa_omite_texto_da_logo_e_oficio_mantem(tmp_path):
+    modelo, saida = (tmp_path / nome for nome in ("modelo.docx", "saida.docx"))
+    documento = Document()
+    documento.add_paragraph("Autor: {{AUTOR}}")
+    cabecalho = documento.sections[0].header
+    cabecalho.paragraphs[0].text = "Texto do cabeçalho"
+    for texto in ("Endereço da logo", "Endereço da logo", "{{UC}}"):
+        caixa = cabecalho.add_paragraph().add_run()._r
+        for tag in ("w:pict", "w:txbxContent", "w:p", "w:r", "w:t"):
+            caixa.append(OxmlElement(tag))
+            caixa = caixa[-1]
+        caixa.text = texto
+    documento.save(modelo)
+    trechos = [trecho for paragrafo in oficio.previa(modelo) for trecho in paragrafo["trechos"]]
+    assert [t.get("texto") or t["campo"] for t in trechos] == ["Texto do cabeçalho", "uc", "Autor: ", "autor"]
+    oficio.preencher(modelo, {"autor": "Pessoa", "uc": "012"}, saida)
+    xml = Document(saida).sections[0].header._element.xml
+    assert xml.count("Endereço da logo") == 2 and "012" in xml
 
 
 def test_valor_com_mesma_extensao_usa_formato_do_primeiro_run(tmp_path):
