@@ -206,6 +206,11 @@ def trechos_paragrafo(paragrafo):
     ]
 
 
+def texto_de_logo(paragrafo):
+    """Caixa de texto do cabeçalho ou rodapé: faz parte da logo e o Word a guarda em duas versões."""
+    return bool(paragrafo._p.xpath("ancestor::w:txbxContent[ancestor::w:hdr or ancestor::w:ftr]"))
+
+
 def marcadores_nomeados(documento):
     encontrados = []
     tem_legado = False
@@ -273,6 +278,8 @@ def previa(modelo, *, detalhes=False):
                         "negrito": bool(run.bold if run.bold is not None else paragrafo.style.font.bold),
                         "italico": bool(run.italic if run.italic is not None else paragrafo.style.font.italic),
                     })
+        if texto_de_logo(paragrafo) and not any("campo" in trecho for trecho in trechos):
+            continue
         paragrafos.append({
             "alinhamento": {1: "center", 2: "right", 3: "justify"}.get(alinhamento, "left"),
             "trechos": trechos,
