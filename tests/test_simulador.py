@@ -104,13 +104,13 @@ def test_simulador_gera_oficio(tmp_path, monkeypatch):
         decisao_html, = [aba for aba in abas_lidas if aba.eh_decisao]
         sgd, = [aba for aba in abas_lidas if aba.eh_sgd]
         api = API(Configuracao(None), simulador=True)
-        juntos = api.ler([por_numero["0000456-00.2026.8.27.0000"], decisao_html.id, sgd.id], False)
+        juntos = api.ler([por_numero["0000456-00.2026.8.27.0000"], decisao_html.id, sgd.id], [])
         assert juntos["valores"]["classe"] == "Procedimento Comum Cível"
         assert juntos["valores"]["numero_oficio"] == "18407"
         assert any(aba.id == decisao_html.id for aba in listar_abas(HOST))
         assert "sgd" not in juntos["valores"]
         with pytest.raises(ValueError, match="processos diferentes"):
-            api.ler([por_numero["0000789-00.2026.8.27.0000"], decisao_html.id], False)
+            api.ler([por_numero["0000789-00.2026.8.27.0000"], decisao_html.id], [])
         aba_pdf, = [aba for aba in listar_abas(HOST) if aba.eh_pdf]
         assert aba_pdf.rotulo.startswith("[PDF] ")
         campos_pdf = extrair_campos(*ler_processo(host=HOST, aba=aba_pdf.id))

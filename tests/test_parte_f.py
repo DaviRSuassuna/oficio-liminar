@@ -107,6 +107,6 @@ def test_numeros_salvos_nao_sao_sugeridos(tmp_path, monkeypatch):
     api = API(Configuracao(config))
     monkeypatch.setattr(api, "ultimo_aviso_sgd", lambda _: {})
     monkeypatch.setattr("repetitivo.eproc.ler_processo", lambda **_: ("", {}, "", None))
-    resultado = api.ler(["aba"], False)
+    resultado = api.ler(["aba"], [])
     assert resultado["sugestoes"] == {"data": date.today().strftime("%d/%m/%Y")}
     assert {"numero_oficio", "sgd"}.isdisjoint(resultado["valores"])

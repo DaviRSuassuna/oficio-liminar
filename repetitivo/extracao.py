@@ -167,6 +167,13 @@ def classificar_texto_pdf(texto, titulo):
     return "", dados, texto, numero_evento
 
 
+def eh_decisao(texto):
+    """Título de decisão numa linha própria; petições só citam a palavra no meio do texto."""
+    return bool(re.search(
+        r"(?im)DESPACHO\s*/\s*DECISÃO|^[ \t]*(?:III[ \t]*[-–—][ \t]*)?DISPOSITIVO[ \t]*:?[ \t]*$", texto
+    ))
+
+
 def extrair_sgd(campos):
     """Sugestão de número do ofício na tela de cadastro do SGD."""
     for campo in campos:

@@ -7,6 +7,8 @@ import pytest
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
+from webview.util import parse_file_type
+
 from repetitivo import atalho, eproc, oficio
 from repetitivo.app import API, Configuracao, campo_vazio
 from repetitivo.simulador import PAGINAS, PRIMEIRO_PROCESSO
@@ -34,7 +36,7 @@ def test_lista_migra_modelo_sem_duplicar_e_remove_sem_apagar(tmp_path):
     config.write_text(json.dumps({"modelo": str(caminho), "pasta": "saida"}), encoding="utf-8")
     configuracao = Configuracao(config)
     api = API(configuracao)
-    assert [modelo["nome"] for modelo in api.iniciar()["modelos"]] == ["Modelo fictício"]
+    assert [modelo["nome"] for modelo in api.iniciar()["modelos"]] == ["Modelo 1"]
     assert configuracao.incluir_modelo(str(caminho)) is configuracao.modelos[0]
     guardado = configuracao.modelos[0]["caminho"]
     assert guardado == str(tmp_path / "modelos" / caminho.name)
@@ -101,7 +103,7 @@ def test_adicionar_modelo_valida_marcadores(tmp_path):
     with pytest.raises(ValueError, match="exatamente 9"):
         api.adicionar_modelo()
     assert api.iniciar()["modelos"] == []
-    assert api.adicionar_modelo()["nome"] == "valido"
+    assert api.adicionar_modelo()["nome"] == "Modelo 1"
     assert api.adicionar_modelo() is None
     assert len(api.iniciar()["modelos"]) == 1
 
@@ -149,46 +151,118 @@ def test_previa_retem_formatacao_e_mapeia_campos(tmp_path):
     assert campo_vazio(valores["chave"])
 
 
-def test_importar_pdf_e_reler_da_mesma_origem(tmp_path):
+def decisao_word(caminho, autos="0000456-00.2026.8.27.0000"):
+    documento = Document()
+    documento.core_properties.title = "Evento 10 - DECDESPA1"
+    documento.add_paragraph(f"PROCEDIMENTO COMUM CÍVEL Nº {autos}/TO")
+    tabela = documento.add_table(rows=1, cols=2)
+    tabela.cell(0, 0).text = "AUTOR: PESSOA FICTÍCIA"
+    documento.add_paragraph("DESPACHO/DECISÃO")
+    documento.add_paragraph("DISPOSITIVO")
+    documento.add_paragraph("Ante o exposto, DEFIRO a unidade consumidora 000.000.010-00.")
+    documento.save(caminho)
+
+
+def peticao_word(caminho, *autos):
+    documento = Document()
+    for numero in autos:
+        documento.add_paragraph(f"Processo nº {numero}")
+    documento.add_paragraph("Com base no dispositivo legal, requer:")
+    documento.add_paragraph("Ante o exposto, pede deferimento.")
+    documento.save(caminho)
+
+
+def test_escolher_varios_documentos_e_ler(tmp_path):
     pdf = PAGINAS / f"decisao-10-{PRIMEIRO_PROCESSO}.pdf"
+    word, defeito = tmp_path / "decisao.docx", tmp_path / "defeito.docx"
+    decisao_word(word)
+    defeito.write_bytes(b"nao e Word")
+    opcoes = {}
+
+    def escolher(*_args, **kwargs):
+        opcoes.update(kwargs)
+        return str(pdf), str(defeito), str(word)
+
     api = API(Configuracao(tmp_path / "config.json"), simulador=True)
-    api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: (str(pdf),))
-    dados = api.importar_pdf()
-    assert dados["nome"] == pdf.name
-    assert dados["tamanho"] == pdf.stat().st_size
-    assert dados["paginas"] > 0
-    assert dados["pesquisavel"]
-    valores = api.ler([], True)["valores"]
+    api._janela = SimpleNamespace(create_file_dialog=escolher)
+    escolha = api.escolher_documentos()
+    assert opcoes["allow_multiple"]
+    assert parse_file_type(opcoes["file_types"][0]) == ("Documentos", "*.pdf;*.docx")
+    assert escolha["falhas"] == ["defeito.docx"]
+    assert [documento["nome"] for documento in escolha["documentos"]] == [pdf.name, "decisao.docx"]
+    assert escolha["documentos"][0]["paginas"] > 0 and escolha["documentos"][1]["paginas"] is None
+    assert all(documento["pesquisavel"] for documento in escolha["documentos"])
+
+    valores = api.ler([], [str(pdf)])["valores"]
     assert valores["evento"] == "10"
     assert valores["autos"] == "0000456-00.2026.8.27.0000"
     assert valores["dispositivo"].startswith("Ante o exposto")
+    valores = api.ler([], [str(word)])["valores"]
+    assert (valores["autos"], valores["evento"]) == ("0000456-00.2026.8.27.0000", "10")
+    assert valores["classe"] == "Procedimento Comum Cível"
+    assert valores["autor"] == "PESSOA FICTÍCIA"
+    assert valores["uc"] == "000.000.010-00"
+    with pytest.raises(RuntimeError, match="defeito.docx"):
+        api.ler([], [str(defeito)])
+    api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: None)
+    assert api.escolher_documentos() == {"documentos": [], "falhas": []}
+
+
+def test_peticao_nao_substitui_decisao_e_pode_citar_outro_processo(tmp_path):
+    autos, outro = "0000456-00.2026.8.27.0000", "0000999-00.2026.8.27.0000"
+    decisao, peticao, alheia = (tmp_path / f"{nome}.docx" for nome in ("decisao", "peticao", "alheia"))
+    decisao_word(decisao)
+    peticao_word(peticao, outro, autos)
+    peticao_word(alheia, outro)
+    api = API(Configuracao(None), simulador=True)
+    valores = api.ler([], [str(peticao), str(decisao)])["valores"]
+    assert valores["autos"] == autos
+    assert "DEFIRO" in valores["dispositivo"]
+    with pytest.raises(ValueError, match="processos diferentes: alheia.docx"):
+        api.ler([], [str(decisao), str(alheia)])
+
+
+def test_modelos_recebem_nomes_numerados(tmp_path):
+    caminhos = [tmp_path / f"{nome}.docx" for nome in ("LIMN - SEF", "Modelo 2", "outro")]
+    for indice, caminho in enumerate(caminhos):
+        modelo_word(caminho)
+        documento = Document(caminho)
+        documento.add_paragraph(str(indice))
+        documento.save(caminho)
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"modelos": [
+        {"caminho": str(caminhos[0]), "nome": "LIMN - SEF", "ultimo_uso": ""},
+        {"caminho": str(caminhos[1]), "nome": "Modelo 2", "ultimo_uso": ""},
+        {"caminho": str(tmp_path / "x.docx"), "nome": "Nome escolhido", "ultimo_uso": ""},
+    ]}), encoding="utf-8")
+    assert [m["nome"] for m in Configuracao(config).modelos] == ["Modelo 1", "Modelo 2", "Nome escolhido"]
+    relido = Configuracao(config)
+    assert relido.incluir_modelo(str(caminhos[2]))["nome"] == "Modelo 3"
 
 
 def test_ler_aba_e_pdf_juntos(tmp_path, monkeypatch):
     pdf = PAGINAS / f"decisao-10-{PRIMEIRO_PROCESSO}.pdf"
     api = API(Configuracao(tmp_path / "config.json"), simulador=True)
-    api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: (str(pdf),))
-    api.importar_pdf()
     pagina = (Path(__file__).parent / "fixtures/processo.txt").read_text(encoding="utf-8")
     autos = "0000456-00.2026.8.27.0000"
     detalhes = pagina.replace("0000001-00.2026.8.27.0001", autos)
     monkeypatch.setattr(eproc, "ler_processo", lambda **_: (detalhes, {}, "", "12"))
-    aba = api.ler(["aba"], False)["valores"]
-    juntos = api.ler(["aba"], True)["valores"]
+    aba = api.ler(["aba"], [])["valores"]
+    juntos = api.ler(["aba"], [str(pdf)])["valores"]
     assert juntos["autos"] == autos
     assert juntos["chave"] == aba["chave"]
     assert juntos["evento"] == aba["evento"]
     assert juntos["dispositivo"].startswith("Ante o exposto")
-    novos = api.ler(["aba"], True, {"dispositivo": "Valor revisado"})["valores"]
+    novos = api.ler(["aba"], [str(pdf)], {"dispositivo": "Valor revisado"})["valores"]
     assert "dispositivo" not in novos
 
     monkeypatch.setattr(eproc, "ler_processo", lambda **_: (pagina, {}, "", None))
     with pytest.raises(ValueError, match="processos diferentes"):
-        api.ler(["aba"], True)
+        api.ler(["aba"], [str(pdf)])
 
 
 @pytest.mark.parametrize("origem", ["chrome", "pdf"])
-def test_outro_pdf_completa_pendencias_e_preserva_origem(origem, tmp_path, monkeypatch):
+def test_outro_documento_completa_pendencias_e_preserva_origem(origem, tmp_path, monkeypatch):
     from pypdf import PdfWriter
 
     pagina = (Path(__file__).parent / "fixtures/processo.txt").read_text(encoding="utf-8")
@@ -196,37 +270,36 @@ def test_outro_pdf_completa_pendencias_e_preserva_origem(origem, tmp_path, monke
     decisao = PAGINAS / f"decisao-10-{PRIMEIRO_PROCESSO}.pdf"
     principal = tmp_path / "processo.pdf"
     principal.touch()
-    ler_pdf_local = eproc.ler_pdf_local
+    ler_documento_local = eproc.ler_documento_local
 
-    def ler_pdf(caminho):
+    def ler_documento(caminho):
         if caminho == principal:
             return {"pesquisavel": True}, (pagina, {}, "", None)
-        return ler_pdf_local(caminho)
+        return ler_documento_local(caminho)
 
-    monkeypatch.setattr(eproc, "ler_pdf_local", ler_pdf)
+    monkeypatch.setattr(eproc, "ler_documento_local", ler_documento)
     vazio = tmp_path / "vazio.pdf"
     writer = PdfWriter()
     writer.add_blank_page(width=100, height=100)
     writer.write(vazio)
-    escolhas = iter(([str(principal)] if origem == "pdf" else []) + [str(decisao), str(vazio)])
+    escolhas = iter([str(decisao), str(vazio)])
     api = API(Configuracao(None), simulador=True)
     api._janela = SimpleNamespace(create_file_dialog=lambda *_args, **_kwargs: (next(escolhas),))
-    if origem == "pdf":
-        api.importar_pdf()
     abas = ["aba"] if origem == "chrome" else []
-    lidos = api.ler(abas, origem == "pdf")["valores"]
+    documentos = [str(principal)] if origem == "pdf" else []
+    lidos = api.ler(abas, documentos)["valores"]
     assert lidos["autos"] == "0000001-00.2026.8.27.0001"
     atuais = dict.fromkeys(oficio.CAMPOS, "") | lidos | {
         "autor": "Autor fictício revisado", "dispositivo": oficio.MARCADOR,
     }
-    novos = api.ler_outro_pdf(atuais)["valores"]
+    novos = api.ler_outros_documentos(atuais)["valores"]
     assert novos["dispositivo"].startswith("Ante o exposto")
     assert novos["uc"] == "000.000.010-00"
     assert (atuais | novos)["autor"] == "Autor fictício revisado"
     assert (atuais | novos)["autos"] == lidos["autos"]
     with pytest.raises(ValueError, match="não contém texto pesquisável"):
-        api.ler_outro_pdf(atuais)
-    assert api.ler(abas, origem == "pdf")["valores"] == lidos
+        api.ler_outros_documentos(atuais)
+    assert api.ler(abas, documentos)["valores"] == lidos
 
 
 def test_pdf_sem_texto_exibe_metadados(tmp_path):
@@ -236,7 +309,7 @@ def test_pdf_sem_texto_exibe_metadados(tmp_path):
     writer = PdfWriter()
     writer.add_blank_page(width=100, height=100)
     writer.write(pdf)
-    dados, leitura = eproc.ler_pdf_local(pdf)
+    dados, leitura = eproc.ler_documento_local(pdf)
     assert dados["paginas"] == 1
     assert not dados["pesquisavel"]
     assert leitura is None

@@ -1,6 +1,6 @@
 ﻿# ALO · Assistente de Liminares e Ofícios
 
-O ALO ajuda a montar o ofício da PGE-TO à SEFAZ sobre liminares de ICMS em microgeração. Ele lê uma aba do eproc ou um PDF pesquisável, mostra os campos para conferência e salva um novo arquivo Word a partir do modelo escolhido.
+O ALO ajuda a montar o ofício da PGE-TO à SEFAZ sobre liminares de ICMS em microgeração. Ele lê abas do eproc e documentos em PDF pesquisável ou Word, mostra os campos para conferência e salva um novo arquivo Word a partir do modelo escolhido.
 
 ## Instalar
 
@@ -24,7 +24,7 @@ O programa roda pelo Python oficial, que é assinado, porque o Controle Intelige
 
 **Atualizar:** feche o ALO e rode o mesmo comando de instalação, na mesma pasta. Os modelos e as configurações continuam salvos.
 
-Depois de instalado, adicione o modelo Word e escolha a aba pelo botão **Abrir Chrome eproc** ou importe um PDF. Confira os campos, escolha a pasta e clique em **Gerar ofício**. O ALO guarda uma cópia de cada modelo em `%APPDATA%\Repetitivo\modelos`, então o arquivo original pode ser apagado. Para mudar o texto de um modelo, edite o Word, adicione de novo e remova o antigo em **Editar**. Veja o [manual do usuário](docs/manual-usuario.pdf) e o [guia de modelos](repetitivo/recursos/guia-modelos.pdf).
+Depois de instalado, adicione o modelo Word e escolha a aba pelo botão **Abrir Chrome eproc** ou clique em **Escolher documentos** (PDF ou Word, um ou vários). Confira os campos, escolha a pasta e clique em **Gerar ofício**. O ALO guarda uma cópia de cada modelo em `%APPDATA%\Repetitivo\modelos`, então o arquivo original pode ser apagado. Para mudar o texto de um modelo, edite o Word, adicione de novo e remova o antigo no lápis ao lado de **Modelos**. Veja o [manual do usuário](docs/manual-usuario.pdf) e o [guia de modelos](repetitivo/recursos/guia-modelos.pdf).
 
 ## Rodar pelo código
 
@@ -60,7 +60,7 @@ O teste de ponta a ponta e a geração do manual usam Chrome headless e portas l
 | `repetitivo/__init__.py` | Inicializa o pacote Python. |
 | `repetitivo/app.py` | Abre a janela, gerencia a configuração e expõe a API da interface. |
 | `repetitivo/atalho.py` | Localiza e abre o Chrome e cria atalhos no Windows. |
-| `repetitivo/eproc.py` | Lista abas e lê páginas e PDFs. |
+| `repetitivo/eproc.py` | Lista abas e lê páginas, PDFs e documentos Word. |
 | `repetitivo/extracao.py` | Identifica os campos do processo no texto. |
 | `repetitivo/oficio.py` | Valida e preenche o modelo Word. |
 | `repetitivo/simulador.py` | Serve processos fictícios para teste. |

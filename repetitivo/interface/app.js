@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const cabecalho = ["numero_oficio", "sgd", "data"];
 const estado = {
-  modelos: [], modelo: null, abas: [], selecionadas: new Set(), pdf: null, fontesLidas: null,
+  modelos: [], modelo: null, abas: [], selecionadas: new Set(), documentos: [], fontesLidas: null, expandido: null,
   rotulos: {}, valores: {}, previa: [], usados: [], nomeados: false,
   campo: null, ocupado: false, atualizando: false, versaoAviso: 0
 };
@@ -24,14 +24,25 @@ function botao(texto, acao, classe) {
   return no;
 }
 
+function icone(nome) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "icone");
+  svg.setAttribute("aria-hidden", "true");
+  svg.append(document.createElementNS("http://www.w3.org/2000/svg", "use"));
+  svg.firstChild.setAttribute("href", "#i-" + nome);
+  return svg;
+}
+
 let timer;
 function status(texto, erro = false) {
   clearTimeout(timer);
   const no = $("status");
-  no.hidden = !texto;
   no.textContent = texto;
   no.classList.toggle("erro", erro);
-  if (texto) timer = setTimeout(() => { no.hidden = true; }, erro ? 12000 : 4500);
+  no.hidePopover();  // Reabrir põe o aviso na frente de uma janela aberta.
+  if (!texto) return;
+  no.showPopover();
+  timer = setTimeout(() => no.hidePopover(), erro ? 12000 : 4500);
 }
 
 async function executar(acao, controle) {
@@ -45,54 +56,48 @@ async function executar(acao, controle) {
   }
 }
 
-function tempoDeUso(data) {
-  if (!data) return "nunca usado";
-  const hoje = new Date();
-  const dias = Math.max(0, Math.round((Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()) -
-    Date.parse(data)) / 86400000));
-  if (!dias) return "usado hoje";
-  return dias === 1 ? "usado há 1 dia" : "usado há " + dias + " dias";
-}
-
-function resumoModelo(modelo) {
-  if (!modelo.nao_busca) return "Não foi possível abrir o arquivo do modelo";
-  if (!modelo.nao_busca.length) return "Busca todos os campos";
-  return "Não busca: " + modelo.nao_busca.map(campo => estado.rotulos[campo]).join(", ");
+function camposModelo(modelo) {
+  if (!modelo.nao_busca) return [elemento("li", "fora", "Não foi possível abrir o arquivo do modelo")];
+  return Object.keys(estado.rotulos).filter(campo => !cabecalho.includes(campo)).map(campo => {
+    const fora = modelo.nao_busca.includes(campo);
+    const item = elemento("li", fora ? "fora" : "");
+    item.append(icone(fora ? "fechar" : "certo"), elemento("span", "", estado.rotulos[campo]));
+    if (fora) item.append(elemento("small", "", "não busca"));
+    return item;
+  });
 }
 
 function mostrarModelos() {
-  const itens = estado.modelos.map(modelo => {
-    const card = botao("", () => {
+  $("modelos").replaceChildren(...estado.modelos.map(modelo => {
+    const escolhido = estado.modelo === modelo;
+    const expandido = estado.expandido === modelo;
+    const item = elemento("li", "modelo");
+    const cabeca = botao("", () => {
+      estado.expandido = expandido ? null : modelo;
       estado.modelo = modelo;
       mostrarModelos();
       atualizarSelecao();
-      $("modelos").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
-    }, "modelo");
-    card.setAttribute("aria-pressed", estado.modelo === modelo);
-    const miniatura = elemento("span", "miniatura");
-    miniatura.setAttribute("aria-hidden", "true");
-    for (let i = 0; i < 6; i++) miniatura.append(elemento("i"));
-    card.append(miniatura, elemento("strong", "", modelo.nome),
-      elemento("small", "resumo", resumoModelo(modelo)),
-      elemento("small", "", arquivo(modelo.caminho)),
-      elemento("small", "", tempoDeUso(modelo.ultimo_uso)));
-    return card;
-  });
-  const adicionar = botao("", () => executar(async () => {
-    const modelo = await api().adicionar_modelo();
-    if (!modelo) return;
-    estado.modelo = estado.modelos.find(item => item.caminho === modelo.caminho);
-    if (!estado.modelo) {
-      estado.modelos.push(modelo);
-      estado.modelo = modelo;
+      $("modelos").querySelector('[aria-pressed="true"]').focus();
+    });
+    cabeca.setAttribute("aria-pressed", escolhido);
+    cabeca.setAttribute("aria-expanded", expandido);
+    const marca = elemento("span", "marca");
+    if (escolhido) marca.append(icone("certo"));
+    cabeca.append(marca, elemento("strong", "", modelo.nome), icone("seta"));
+    item.append(cabeca);
+    if (expandido) {
+      const campos = elemento("ul", "campos-modelo");
+      campos.append(...camposModelo(modelo));
+      item.append(campos);
     }
-    mostrarModelos();
-    atualizarSelecao();
-  }, adicionar), "modelo adicionar");
-  const mais = elemento("span", "", "+");
-  mais.setAttribute("aria-hidden", "true");
-  adicionar.append(mais, elemento("strong", "", "Adicionar modelo"));
-  $("modelos").replaceChildren(...itens, adicionar);
+    return item;
+  }));
+}
+
+function escolherModelo(modelo) {
+  estado.modelo = estado.expandido = modelo;
+  mostrarModelos();
+  atualizarSelecao();
 }
 
 function mostrarGerenciador() {
@@ -111,9 +116,8 @@ function mostrarGerenciador() {
     const remover = botao("Remover", () => executar(async () => {
       if (!await api().remover_modelo(modelo.caminho)) return;
       estado.modelos = estado.modelos.filter(item => item !== modelo);
-      if (estado.modelo === modelo) estado.modelo = estado.modelos[0] || null;
+      if (estado.modelo === modelo) escolherModelo(estado.modelos[0] || null);
       mostrarModelos();
-      atualizarSelecao();
       mostrarGerenciador();
       status("Modelo removido da lista.");
     }, remover));
@@ -127,10 +131,10 @@ function mostrarGerenciador() {
 const tipoAba = aba => aba.eh_processo ? "processo" : aba.eh_decisao ? "decisao" :
   aba.eh_pdf ? "pdf" : aba.eh_sgd ? "sgd" : null;
 const TIPOS_ABA = {
-  processo: { icone: "⚖", descricao: "Página do processo: juízo, autos, chave, autor" },
-  decisao: { icone: "§", descricao: "Decisão do eproc: classe, dispositivo, UC" },
-  pdf: { icone: "▤", descricao: "PDF aberto no Chrome" },
-  sgd: { icone: "✉", descricao: "SGD: números do ofício e do SGD" },
+  processo: "Juízo, autos, chave e autor",
+  decisao: "Decisão: classe, dispositivo e UC",
+  pdf: "PDF aberto no Chrome",
+  sgd: "SGD: números do ofício e do SGD",
 };
 const abaUtil = aba => Boolean(tipoAba(aba));
 const abasSelecionadas = () => estado.abas.filter(aba => estado.selecionadas.has(aba.id));
@@ -138,7 +142,7 @@ const abasSelecionadas = () => estado.abas.filter(aba => estado.selecionadas.has
 function mostrarAbas() {
   const itens = estado.abas.map(aba => {
     const tipo = TIPOS_ABA[tipoAba(aba)];
-    const item = elemento("label", "aba");
+    const item = elemento("label", "cartao aba");
     const selecionar = elemento("input");
     selecionar.type = "checkbox";
     selecionar.disabled = !tipo;
@@ -148,15 +152,16 @@ function mostrarAbas() {
       else estado.selecionadas.delete(aba.id);
       atualizarSelecao();
     };
-    const icone = elemento("span", "icone", tipo ? tipo.icone : "○");
-    icone.setAttribute("aria-hidden", "true");
-    const info = elemento("span");
-    const titulo = aba.eh_processo ? aba.titulo + (aba.numero ? " · " + aba.numero : "") :
+    const info = elemento("span", "info");
+    const titulo = aba.eh_processo ? [aba.numero, aba.titulo].filter(Boolean).join(" · ") :
       aba.titulo + " (" + aba.dominio + ")";
-    info.append(elemento("strong", "", titulo),
-      elemento("small", "", tipo ? tipo.descricao : "Esta aba não tem dados do ofício"));
-    item.append(icone, info, selecionar);
-    return item;
+    const nome = elemento("strong", "", titulo);
+    nome.title = titulo;
+    info.append(nome, elemento("small", "", tipo || "Esta aba não tem dados do ofício"));
+    item.append(icone("navegador"), info, selecionar);
+    const linha = elemento("li");
+    linha.append(item);
+    return linha;
   });
   $("abas").replaceChildren(...itens);
 }
@@ -201,49 +206,82 @@ async function atualizarAbas() {
   }
 }
 
-function mostrarPDF() {
-  const area = $("arquivo-pdf");
-  area.replaceChildren();
-  if (!estado.pdf) return;
-  const pdf = estado.pdf;
-  const unidades = pdf.tamanho >= 1048576 ? "MB" : "KB";
-  const tamanho = pdf.tamanho / (unidades === "MB" ? 1048576 : 1024);
-  const detalhe = tamanho.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " " + unidades +
-    " · " + pdf.paginas + (pdf.paginas === 1 ? " página" : " páginas") + " · " +
-    (pdf.pesquisavel ? "texto pesquisável ✓" : "sem texto pesquisável");
-  const cartao = elemento("div", "pdf-selecionado");
-  const info = elemento("div");
-  info.append(elemento("strong", "", pdf.nome), elemento("small", pdf.pesquisavel ? "" : "sem-texto", detalhe));
-  const remover = botao("×", () => {
-    estado.pdf = null;
-    mostrarPDF();
-    atualizarSelecao();
-    $("importar").focus();
+function mostrarDocumentos() {
+  const escolher = botao("", escolherDocumentos, "escolher");
+  escolher.id = "escolher-documentos";
+  const texto = elemento("span", "info");
+  texto.append(elemento("strong", "", "Escolher documentos"), elemento("small", "", "PDF ou Word, um ou vários"));
+  escolher.append(icone("mais"), texto);
+  const primeiro = elemento("li");
+  primeiro.append(escolher);
+  const itens = estado.documentos.map(documento => {
+    const word = documento.paginas === null;
+    const detalhe = !documento.pesquisavel ? "Sem texto para ler" : word ? "Word" :
+      documento.paginas + (documento.paginas === 1 ? " página" : " páginas");
+    const item = elemento("li", "cartao documento" + (word ? " word" : "") + (documento.pesquisavel ? "" : " sem-texto"));
+    const info = elemento("span", "info");
+    const nome = elemento("strong", "", documento.nome);
+    nome.title = documento.nome;
+    info.append(nome, elemento("small", "", detalhe));
+    const tirar = botao("", () => {
+      estado.documentos = estado.documentos.filter(outro => outro !== documento);
+      mostrarDocumentos();
+      atualizarSelecao();
+      $("escolher-documentos").focus();
+    }, "so-icone");
+    tirar.setAttribute("aria-label", "Tirar " + documento.nome);
+    tirar.append(icone("fechar"));
+    item.append(icone(documento.pesquisavel ? "documento" : "aviso"), info, tirar);
+    return item;
   });
-  remover.setAttribute("aria-label", "Remover PDF selecionado");
-  cartao.append(elemento("span", "pdf-icone", "PDF"), info, remover);
-  area.append(elemento("h2", "", "Arquivo selecionado"), cartao);
+  $("documentos").replaceChildren(primeiro, ...itens);
+  $("ajuda-documentos").hidden = estado.documentos.every(documento => documento.pesquisavel);
 }
 
-function chipsSelecao(marcadas, pdf) {
-  const fontes = [estado.modelo?.nome, ...marcadas.map(aba => TIPOS_ABA[tipoAba(aba)].icone + " " +
-    (aba.eh_processo ? "Processo " + (aba.numero || aba.titulo) : aba.titulo))];
-  if (pdf) fontes.push("PDF · " + pdf.nome);
+async function escolherDocumentos() {
+  if (estado.ocupado) return;
+  estado.ocupado = true;
+  atualizarSelecao();
+  const rotulo = $("escolher-documentos").querySelector("strong");
+  rotulo.textContent = "Abrindo…";
+  await executar(async () => {
+    const { documentos, falhas } = await api().escolher_documentos();
+    const caminhos = new Set(documentos.map(documento => documento.caminho));
+    estado.documentos = estado.documentos.filter(documento => !caminhos.has(documento.caminho)).concat(documentos);
+    if (falhas.length) status("Não foi possível abrir: " + falhas.join(", ") + ".", true);
+  }, $("escolher-documentos"));
+  estado.ocupado = false;
+  mostrarDocumentos();
+  atualizarSelecao();
+}
+
+function mostrarGuia(guia) {
+  for (const nome of ["documentos", "chrome"]) {
+    $("guia-" + nome).setAttribute("aria-pressed", nome === guia);
+    $("painel-" + nome).hidden = nome !== guia;
+  }
+}
+
+const documentosLegiveis = () => estado.documentos.filter(documento => documento.pesquisavel);
+
+function chipsSelecao(marcadas, documentos) {
+  const fontes = [estado.modelo?.nome, ...marcadas.map(aba =>
+    aba.eh_processo ? "Processo " + (aba.numero || aba.titulo) : aba.titulo)];
+  if (documentos.length) fontes.push(documentos.length === 1 ? documentos[0].nome : documentos.length + " documentos");
   return fontes.filter(Boolean);
 }
 
 function atualizarSelecao() {
   const marcadas = abasSelecionadas();
-  const grupos = [["chips-rodape", chipsSelecao(marcadas, estado.pdf)], ["chips-topo", estado.fontesLidas?.chips || []]];
-  for (const [id, textos] of grupos) {
-    $(id).replaceChildren(...textos.map(texto => {
-      const chip = elemento("span", "chip", texto);
-      chip.title = texto;
-      return chip;
-    }));
-  }
-  const pronto = marcadas.length || estado.pdf?.pesquisavel;
-  $("ler").disabled = !estado.modelo || !pronto || estado.ocupado || $("importar").disabled;
+  $("chips-topo").replaceChildren(...(estado.fontesLidas?.chips || []).map(texto => {
+    const chip = elemento("span", "chip", texto);
+    chip.title = texto;
+    return chip;
+  }));
+  $("guia-documentos").textContent = "Documentos (" + estado.documentos.length + ")";
+  $("guia-chrome").textContent = "Abas do Chrome (" + marcadas.length + ")";
+  const pronto = marcadas.length || documentosLegiveis().length;
+  $("ler").disabled = !estado.modelo || !pronto || estado.ocupado;
 }
 
 const camposProcesso = () => estado.usados.filter(campo => !cabecalho.includes(campo));
@@ -430,11 +468,9 @@ function selecionarCampo(campo, focar = false) {
 }
 
 function mostrarRevisao(revisao) {
-  $("configuracoes").hidden = true;
   $("selecao").hidden = revisao;
   $("revisao").hidden = !revisao;
-  for (const id of ["inicio", "chips-topo", "reler", "ler-outro-pdf"]) $(id).hidden = !revisao;
-  $("config").hidden = false;
+  for (const id of ["inicio", "chips-topo", "reler", "ler-outro"]) $(id).hidden = !revisao;
 }
 
 function mostrarAvisoSGD(aviso) {
@@ -467,28 +503,30 @@ async function atualizarAvisoSGD() {
   }
 }
 
-async function ler(releitura, outroPDF = false) {
+async function ler(releitura, outros = false) {
   if (estado.ocupado) return;
   estado.ocupado = true;
-  $("selecao").querySelector(".escolhas").inert = true;
-  $("gerenciar").disabled = true;
+  $("selecao").inert = true;
   $("config").disabled = true;
   atualizarSelecao();
-  $("ler-outro-pdf").disabled = $("reler").disabled = $("gerar").disabled = $("inicio").disabled = true;
-  const controle = $(outroPDF ? "ler-outro-pdf" : releitura ? "reler" : "ler");
+  $("ler-outro").disabled = $("reler").disabled = $("gerar").disabled = $("inicio").disabled = true;
+  const controle = $(outros ? "ler-outro" : releitura ? "reler" : "ler");
   const rotulo = controle.textContent;
-  controle.textContent = outroPDF ? "Lendo PDF…" : "Lendo…";
+  controle.textContent = outros ? "Lendo documento…" : "Lendo…";
   try {
     const atuais = releitura ? Object.fromEntries(Object.keys(estado.rotulos)
       .filter(campo => !cabecalho.includes(campo)).map(campo => [campo, estado.valores[campo] || ""])) : null;
     let fontes = estado.fontesLidas;
     if (!releitura) {
       const marcadas = abasSelecionadas();
-      const pdf = estado.pdf?.pesquisavel ? estado.pdf : null;
-      fontes = { abas: marcadas.map(aba => aba.id), usarPDF: Boolean(pdf), chips: chipsSelecao(marcadas, pdf) };
+      const documentos = documentosLegiveis();
+      fontes = {
+        abas: marcadas.map(aba => aba.id), documentos: documentos.map(documento => documento.caminho),
+        chips: chipsSelecao(marcadas, documentos),
+      };
     }
-    const resultado = outroPDF ? await api().ler_outro_pdf(atuais) :
-      await api().ler(fontes.abas, fontes.usarPDF, atuais);
+    const resultado = outros ? await api().ler_outros_documentos(atuais) :
+      await api().ler(fontes.abas, fontes.documentos, atuais);
     if (!resultado) return;
     let preenchidos = Object.keys(resultado.valores);
     if (releitura) {
@@ -534,19 +572,18 @@ async function ler(releitura, outroPDF = false) {
         $("nome-arquivo").focus();
       }
     }
-    const novos = preenchidos.filter(campo => outroPDF || estado.usados.includes(campo))
+    const novos = preenchidos.filter(campo => outros || estado.usados.includes(campo))
       .map(campo => estado.rotulos[campo]);
-    const mensagem = outroPDF ? "Campos lidos do PDF: " : "Campos lidos: ";
+    const mensagem = outros ? "Campos lidos do documento: " : "Campos lidos: ";
     status(novos.length ? mensagem + novos.join(", ") + "." : "Nenhum campo novo preenchido.");
   } catch (erro) {
     status(erro.message || "Não foi possível ler o processo.", true);
   } finally {
     estado.ocupado = false;
-    $("selecao").querySelector(".escolhas").inert = false;
-    $("gerenciar").disabled = false;
-    $("config").disabled = false;
+    $("selecao").inert = false;
+      $("config").disabled = false;
     controle.textContent = rotulo;
-    $("ler-outro-pdf").disabled = $("reler").disabled = $("gerar").disabled = $("inicio").disabled = false;
+    $("ler-outro").disabled = $("reler").disabled = $("gerar").disabled = $("inicio").disabled = false;
     atualizarSelecao();
   }
 }
@@ -569,20 +606,17 @@ $("gerenciar").onclick = () => {
   $("dialogo-modelos").showModal();
 };
 $("atualizar").onclick = atualizarAbas;
-$("importar").onclick = async () => {
-  const importacao = executar(async () => {
-    const pdf = await api().importar_pdf();
-    if (!pdf) return;
-    estado.pdf = pdf;
-    mostrarPDF();
-  }, $("importar"));
-  atualizarSelecao();
-  await importacao;
-  atualizarSelecao();
-};
+$("guia-documentos").onclick = () => mostrarGuia("documentos");
+$("guia-chrome").onclick = () => mostrarGuia("chrome");
+$("adicionar-modelo").onclick = () => executar(async () => {
+  const modelo = await api().adicionar_modelo();
+  if (!modelo) return;
+  if (!estado.modelos.some(item => item.caminho === modelo.caminho)) estado.modelos.push(modelo);
+  escolherModelo(estado.modelos.find(item => item.caminho === modelo.caminho));
+}, $("adicionar-modelo"));
 $("ler").onclick = () => ler(false);
 $("reler").onclick = () => ler(true);
-$("ler-outro-pdf").onclick = () => ler(true, true);
+$("ler-outro").onclick = () => ler(true, true);
 $("proximo").onclick = () => {
   const faltantes = pendencias();
   selecionarCampo(faltantes[(faltantes.indexOf(estado.campo) + 1) % faltantes.length], true);
@@ -594,7 +628,7 @@ for (const campo of cabecalho) {
 }
 $("gerar").onclick = () => executar(async () => {
   $("config").disabled = true;
-  $("inicio").disabled = $("reler").disabled = $("ler-outro-pdf").disabled = true;
+  $("inicio").disabled = $("reler").disabled = $("ler-outro").disabled = true;
   try {
     const valores = Object.fromEntries(estado.usados.map(campo => [campo, estado.valores[campo] || ""]));
     const resultado = await api().gerar(estado.modelo.caminho, valores, $("nome-arquivo").value);
@@ -604,7 +638,7 @@ $("gerar").onclick = () => executar(async () => {
     $("dialogo-gerado").showModal();
   } finally {
     $("config").disabled = false;
-    $("inicio").disabled = $("reler").disabled = $("ler-outro-pdf").disabled = false;
+    $("inicio").disabled = $("reler").disabled = $("ler-outro").disabled = false;
   }
 }, $("gerar"));
 
@@ -615,18 +649,9 @@ async function mostrarPasta() {
 }
 
 $("config").onclick = () => executar(async () => {
-  const revisao = !$("revisao").hidden;
-  for (const id of ["selecao", "revisao", "inicio", "chips-topo", "reler", "ler-outro-pdf", "config"]) {
-    $(id).hidden = true;
-  }
-  $("configuracoes").hidden = false;
-  $("voltar-config").onclick = () => {
-    mostrarRevisao(revisao);
-    $("config").focus();
-  };
-  $("voltar-config").focus();
   await mostrarPasta();
-}, $("config"));
+  $("dialogo-config").showModal();
+});
 
 ligarAcao("abrir-pasta", async () => {
   await api().abrir_pasta();
@@ -653,9 +678,10 @@ window.addEventListener("pywebviewready", () => executar(async () => {
   const inicio = await api().iniciar();
   $("simulador").hidden = !inicio.simulador;
   estado.modelos = inicio.modelos;
-  estado.modelo = estado.modelos[0] || null;
   estado.rotulos = inicio.rotulos;
-  mostrarModelos();
+  escolherModelo(estado.modelos[0] || null);
+  mostrarDocumentos();
+  mostrarGuia("documentos");
   atualizarAvisoSGD();
   await atualizarAbas();
   if (inicio.aviso) status(inicio.aviso, true);

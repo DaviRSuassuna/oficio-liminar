@@ -4,7 +4,12 @@ from dataclasses import dataclass
 from io import BytesIO
 from threading import Event, Thread
 from urllib.parse import parse_qs, urlsplit
+from zipfile import BadZipFile
 
+from docx import Document
+from docx.opc.exceptions import PackageNotFoundError
+from docx.table import Table
+from lxml.etree import XMLSyntaxError
 from playwright.sync_api import Error, TimeoutError as PlaywrightTimeout, sync_playwright
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
@@ -146,11 +151,34 @@ def extrair_texto_pdf(conteudo):
     return texto, titulo
 
 
-def ler_pdf_local(caminho):
+def textos_word(bloco):
+    """Texto do corpo do Word na ordem em que aparece, incluindo as tabelas."""
+    for item in bloco.iter_inner_content():
+        if isinstance(item, Table):
+            for linha in item.rows:
+                celulas = {celula._tc: celula for celula in linha.cells}  # As mescladas se repetem.
+                yield "\t".join("\n".join(textos_word(celula)) for celula in celulas.values())
+        else:
+            yield item.text
+
+
+def inspecionar_word(conteudo):
+    try:
+        documento = Document(BytesIO(conteudo))
+        return "\n".join(textos_word(documento)), documento.core_properties.title or ""
+    except (PackageNotFoundError, BadZipFile, XMLSyntaxError, KeyError, ValueError) as erro:
+        raise RuntimeError("Não foi possível extrair o texto do Word.") from erro
+
+
+def ler_documento_local(caminho):
+    """Dados do PDF ou Word para a tela e o texto classificado; None se não houver texto."""
     conteudo = caminho.read_bytes()
-    texto, titulo, paginas = inspecionar_pdf(conteudo)
+    if caminho.suffix.lower() == ".docx":
+        (texto, titulo), paginas = inspecionar_word(conteudo), None
+    else:
+        texto, titulo, paginas = inspecionar_pdf(conteudo)
     dados = {
-        "nome": caminho.name, "tamanho": len(conteudo), "paginas": paginas,
+        "caminho": str(caminho), "nome": caminho.name, "paginas": paginas,
         "pesquisavel": bool(texto.strip()),
     }
     return dados, classificar_texto_pdf(texto, titulo) if dados["pesquisavel"] else None

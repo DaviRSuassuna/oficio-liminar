@@ -4,6 +4,7 @@ from datetime import date
 import json
 import os
 from pathlib import Path
+import re
 from shutil import copyfile
 import sys
 from zipfile import BadZipFile
@@ -13,7 +14,7 @@ from docx.opc.exceptions import PackageNotFoundError
 from lxml.etree import XMLSyntaxError
 
 from . import atalho, eproc, oficio
-from .extracao import extrair_campos
+from .extracao import eh_decisao, extrair_campos
 from .simulador import HOST
 
 
@@ -21,6 +22,7 @@ TITULO = "ALO · Assistente de Liminares e Ofícios"
 ERROS_MODELO = (PackageNotFoundError, BadZipFile, XMLSyntaxError, OSError, KeyError)
 DADOS_OFICIO = oficio.DADOS_OFICIO
 RECURSOS = atalho.ICONE.parent
+TIPO_DOCUMENTOS = "Documentos (*.pdf;*.docx)"
 
 
 def campo_vazio(valor):
@@ -46,7 +48,7 @@ def juntar_leituras(leituras):
     if len(autos) > 1:
         raise ValueError(
             f"As fontes escolhidas são de processos diferentes ({', '.join(autos)}). "
-            "Selecione apenas abas e PDF do mesmo processo."
+            "Selecione apenas abas e documentos do mesmo processo."
         )
     return juntos
 
@@ -71,7 +73,7 @@ class Configuracao:
         legado = self.dados.pop("modelo", "")
         if isinstance(legado, str) and legado and not self.buscar_modelo(legado):
             self.modelos.append(self._novo_modelo(legado))
-        if self._guardar_modelos_externos() or migrar:
+        if any((self._numerar_modelos(), self._guardar_modelos_externos(), migrar)):
             try:
                 self.salvar()
             except RuntimeError as erro:
@@ -81,9 +83,24 @@ class Configuracao:
         return next((modelo for modelo in self.modelos
                      if Path(modelo["caminho"]) == Path(caminho)), None)
 
-    @staticmethod
-    def _novo_modelo(caminho):
-        return {"caminho": caminho, "nome": Path(caminho).stem, "ultimo_uso": ""}
+    def _novo_modelo(self, caminho):
+        return {"caminho": caminho, "nome": self._proximo_nome(), "ultimo_uso": ""}
+
+    def _proximo_nome(self):
+        nomes, numero = {modelo["nome"] for modelo in self.modelos}, 1
+        while f"Modelo {numero}" in nomes:
+            numero += 1
+        return f"Modelo {numero}"
+
+    def _numerar_modelos(self):
+        """Troca por "Modelo N" os nomes que as versões anteriores tiravam do arquivo."""
+        mudou = False
+        for modelo in self.modelos:
+            nome = modelo["nome"]
+            if nome == Path(modelo["caminho"]).stem and not re.fullmatch(r"Modelo \d+", nome):
+                modelo["nome"] = self._proximo_nome()
+                mudou = True
+        return mudou
 
     def _guardado(self, caminho):
         return self.pasta_modelos is not None and Path(caminho).parent == self.pasta_modelos
@@ -167,7 +184,6 @@ class API:
         self._host = HOST if simulador else eproc.E_PROC_HOST
         self._observador_sgd = eproc.ObservadorSGD(self._host)
         self._janela = None
-        self._pdf = None
         self._ultimo_destino = None
 
     def iniciar(self):
@@ -276,45 +292,62 @@ class API:
             return f"Modelo salvo em {destino}"
         return None
 
-    def _ler_pdf_local(self, caminho):
-        try:
-            return eproc.ler_pdf_local(caminho)
-        except OSError as erro:
-            raise RuntimeError("Não foi possível abrir o PDF selecionado.") from erro
+    def _escolher_caminhos(self):
+        return self._janela.create_file_dialog(
+            webview.FileDialog.OPEN, allow_multiple=True, file_types=(TIPO_DOCUMENTOS,)
+        ) or ()
 
-    def importar_pdf(self):
-        caminho = self._escolher_arquivo("PDF (*.pdf)")
-        if caminho is None:
-            return None
-        dados, _ = self._ler_pdf_local(Path(caminho))
-        self._pdf = Path(caminho)
-        return dados
+    def escolher_documentos(self):
+        """Abre a escolha de PDF e Word; um arquivo com defeito não impede os outros."""
+        documentos, falhas = [], []
+        for caminho in map(Path, self._escolher_caminhos()):
+            try:
+                documentos.append(eproc.ler_documento_local(caminho)[0])
+            except (OSError, RuntimeError):
+                falhas.append(caminho.name)
+        return {"documentos": documentos, "falhas": falhas}
 
-    def ler_outro_pdf(self, atuais):
-        caminho = self._escolher_arquivo("PDF (*.pdf)")
-        if caminho is None:
+    def _ler_documentos(self, caminhos):
+        """Lê os documentos como (nome, texto, campos), com as decisões antes dos demais."""
+        lidos = []
+        for caminho in map(Path, caminhos):
+            try:
+                _, leitura = eproc.ler_documento_local(caminho)
+            except (OSError, RuntimeError) as erro:
+                raise RuntimeError(f"Não foi possível abrir {caminho.name}.") from erro
+            if leitura is None:
+                raise ValueError(f"{caminho.name} não contém texto pesquisável.")
+            lidos.append((caminho.name, leitura[0] or leitura[2], extrair_campos(*leitura)))
+        return sorted(lidos, key=lambda lido: not eh_decisao(lido[1]))
+
+    def ler_outros_documentos(self, atuais):
+        caminhos = self._escolher_caminhos()
+        if not caminhos:
             return None
-        _, leitura = self._ler_pdf_local(Path(caminho))
-        if leitura is None:
-            raise ValueError("O PDF não contém texto pesquisável.")
-        return {"valores": campos_para_preencher(atuais, extrair_campos(*leitura))}
+        lidos = juntar_leituras([campos for *_, campos in self._ler_documentos(caminhos)])
+        return {"valores": campos_para_preencher(atuais, lidos)}
 
     def ultimo_aviso_sgd(self, ano_esperado=None):
         return self._observador_sgd.ultimo_aviso(ano_esperado)
 
-    def ler(self, abas, usar_pdf, atuais=None):
-        if not abas and not usar_pdf:
-            raise ValueError("Escolha ao menos uma aba do Chrome ou um PDF.")
+    def ler(self, abas, documentos, atuais=None):
+        if not abas and not documentos:
+            raise ValueError("Escolha ao menos uma aba do Chrome ou um documento.")
         leituras = [
             extrair_campos(*eproc.ler_processo(host=self._host, aba=aba)) for aba in abas
         ]
-        if usar_pdf:
-            if self._pdf is None:
-                raise ValueError("Escolha o PDF do processo.")
-            _, leitura = self._ler_pdf_local(self._pdf)
-            if leitura is None:
-                raise ValueError("O PDF não contém texto pesquisável.")
-            leituras.append(extrair_campos(*leitura))
+        autos = next((campos["autos"] for campos in leituras if campos.get("autos")), None)
+        for nome, texto, campos in self._ler_documentos(documentos):
+            if campos["autos"] and autos and campos["autos"] != autos:
+                # Petições citam outros processos; basta o documento também citar o processo lido.
+                if autos not in texto:
+                    raise ValueError(
+                        f"As fontes escolhidas são de processos diferentes: {nome} é do processo "
+                        f"{campos['autos']}, e as outras são do {autos}. Tire esse documento e leia de novo."
+                    )
+                campos["autos"] = autos
+            autos = autos or campos["autos"]
+            leituras.append(campos)
         lidos = juntar_leituras(leituras)
         sugestoes = self._config.sugestoes()
         aviso = self.ultimo_aviso_sgd(sugestoes["data"][-4:])
